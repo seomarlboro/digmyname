@@ -2,6 +2,17 @@
 
 All notable changes to DigMyName.
 
+## 2026-12-18 — security.txt, and the Cloudflare Security Center insights answered
+
+### Added
+- **`/.well-known/security.txt`** (RFC 9116): contact `hello@digmyname.com` (already public on the site), `Expires` 2027-12-18, canonical URL on the apex. It ships in `public/.well-known/` like `ai-plugin.json`, not through Cloudflare's security.txt setting: the apex is DNS-only to the host, so Cloudflare never sees requests to it and would not serve its own copy.
+- `src/test/security-txt.test.ts` pins the contact and canonical URL, and **fails 30 days before `Expires`** so the renewal shows up as a red test rather than a silent lapse.
+
+### Deliberately not changed (Security Center, 2026-12-16 scan)
+- **"Unproxied A Record detected"** — the apex `A 185.158.133.1` is the host's ingress and must stay DNS-only (guardrail in `CLAUDE.md`); it is not a private origin being exposed.
+- **"Bot Fight Mode not enabled"** — it only acts on proxied hostnames, i.e. `api.digmyname.com`, the API the MCP package and API clients call. On the Free plan it cannot be skipped by a WAF rule, so it would challenge those clients.
+- **"AI Labyrinth not enabled"** — also proxied-only; the proxied hostnames serve JSON, and the product wants AI agents as callers.
+
 ## 2026-11-21 — The edge cache prewarm is switched off (database cron, no code)
 
 ### Changed
