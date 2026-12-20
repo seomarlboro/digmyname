@@ -4,7 +4,8 @@ import { HelmetProvider } from "react-helmet-async";
 import App from "@/App";
 import { REDIRECTS, ROUTES, SITEMAP_ROUTES, getRouteMeta } from "@/seo/routes";
 import { outputPathsFor, renderRedirectHtml } from "@/seo/prerender";
-import { buildTldRoutes } from "@/seo/tldRoutes";
+import { TLD_SNAPSHOT } from "@/seo/tldRoutes";
+import { TLD_HUB_PATH } from "@/lib/tldPages";
 import sitemapXml from "../../public/sitemap.xml?raw";
 
 describe("/contact and /imprint", () => {
@@ -21,11 +22,24 @@ describe("/contact and /imprint", () => {
     }
   });
 
-  it("the sitemap file lists every sitemap route and nothing else", () => {
+  // Not an exact comparison with buildTldRoutes(): which /tld pages exist and are
+  // indexable depends on the clock (a price older than 60 days is hidden), so
+  // comparing the committed file with today's build started failing on its own
+  // once the committed snapshot aged past 60 days. The build regenerates both
+  // together; here the price pages are checked against the snapshot's extensions.
+  it("the sitemap file lists every sitemap route, has price pages, and no unknown URL", () => {
     const locs = [...sitemapXml.matchAll(/<loc>https:\/\/digmyname\.com([^<]*)<\/loc>/g)].map((m) => m[1] || "/");
-    // Static routes, then the indexable per-extension price pages (src/seo/tldRoutes.ts).
-    const tldPaths = buildTldRoutes().filter((r) => !r.noindex).map((r) => r.path);
-    expect(locs).toEqual([...SITEMAP_ROUTES.map((r) => r.path), ...tldPaths]);
+    expect(new Set(locs).size).toBe(locs.length);
+
+    const core = [...SITEMAP_ROUTES.map((r) => r.path), TLD_HUB_PATH];
+    for (const path of core) expect(locs).toContain(path);
+
+    const tldLocs = locs.filter((p) => p.startsWith("/tld/"));
+    expect(tldLocs.length).toBeGreaterThan(0);
+
+    const knownTldPaths = new Set(TLD_SNAPSHOT.tlds.map((t) => `/tld/${t.tld}`));
+    for (const path of tldLocs) expect(knownTldPaths).toContain(path);
+    expect(locs.filter((p) => !core.includes(p) && !p.startsWith("/tld/"))).toEqual([]);
   });
 
   it("the prerendered /imprint page redirects to /contact, canonicalises there and is not indexed", () => {

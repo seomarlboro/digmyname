@@ -2,6 +2,12 @@
 
 All notable changes to DigMyName.
 
+## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)
+
+### Fixed
+- **`contact-route.test.tsx` failed on its own from about 2026-12-03.** It compared the committed `public/sitemap.xml` with what `buildTldRoutes()` builds *today*. A price older than 60 days is hidden, so once the committed price snapshot (2026-10-04) passed 60 days, today's build had no `/tld/<tld>` pages at all, while the file still had 51. The live sitemap is not affected: the build regenerates the snapshot and the sitemap together.
+- The test now checks what does not depend on the date: every static sitemap route and the `/tld` hub are present, there is at least one `/tld/<tld>` page, each of them is an extension in the snapshot, there are no duplicates and no other URLs. Verified to fail when `/contact` or the hub is dropped, or an unknown `/tld/zzz` appears.
+
 ## 2026-12-18 — security.txt, and the Cloudflare Security Center insights answered
 
 ### Added
