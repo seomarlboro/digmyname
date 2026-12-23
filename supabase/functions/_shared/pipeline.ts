@@ -12,6 +12,7 @@
 // ============================================================================
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  hasRegistryPremiumTier,
   interpretDomainr,
   interpretRdap404,
   isLikelyBlocked,
@@ -19,6 +20,7 @@ import {
   type DomainrStatusEntry,
 } from "./availability-rules.ts";
 import { whoisQuery, whoisServerFor } from "./whois.ts";
+import { createQuoteBudget, retryAfterMs, type QuoteBudget, type QuoteCaller } from "./registrar-budget.ts";
 import {
   allowedCalls,
   parseDailyCap,
@@ -50,7 +52,11 @@ import {
 // 5 (2026-11-21): a registry RDAP 404 whose body says the name is reserved is
 // no longer read as "not registered" (interpretRdap404). Rows cached as
 // available under the old reading (`garden.tech`, 6 h) must not be served.
-const CACHE_VERSION = 5;
+// 6 (2026-11-21): on extensions with a registry premium tier an available name
+// no longer carries the standard price until a registrar has quoted it
+// (`priceUnverified`). Rows cached with an unquoted standard price
+// (`online.store` at $0.98) must not be served.
+const CACHE_VERSION = 6;
 
 
 export interface DomainCheckResult {
@@ -67,7 +73,7 @@ export interface DomainCheckResult {
   /** Why the result is uncertain, when the cause is deterministic (not a probe failure).
    *  `budget_timeout` = OUR request budget expired before this domain resolved —
    *  the registry did not fail. Must never be reported as a registry failure. */
-  uncertainReason?: "brand_protected" | "budget_timeout" | "registry_throttled";
+  uncertainReason?: "brand_protected" | "budget_timeout" | "registry_throttled" | "not_sold_at_registrar";
   likelyPremium?: boolean;
   /** RDAP-404 + NXDOMAIN agree the name is registerable, but it is a premium-tier
    *  suspect whose real registry price the third signal did NOT confirm this
@@ -76,6 +82,25 @@ export interface DomainCheckResult {
    *  (probe failure/disagreement) and `premium` (confirmed premium w/ real price).
    *  Never cached with a price. */
   premiumUnverified?: boolean;
+  /** Available, on an extension whose registry may price this one name as
+   *  premium (hasRegistryPremiumTier), and no registrar has quoted it yet.
+   *  available:true, price MUST stay undefined — the extension's standard price
+   *  is not known to apply. Not a premium suspect: the card says "Check price"
+   *  without the premium mark. Cleared by a registrar quote (standard price, a
+   *  premium price, or "not available"). Cached for 10 minutes at most. */
+  priceUnverified?: boolean;
+  /** A registrar FACT, not a verdict: asked for a price, the registrar would not
+   *  sell this name although the registry lists no registration. It is cached
+   *  like any other registrar fact (24 h, beside the premium flag) and the
+   *  verdict is derived from it on every read: uncertain,
+   *  `not_sold_at_registrar` — so the first answer already says so instead of
+   *  "available" until the next quote. See registrarRefusal(). */
+  registrarRefused?: boolean;
+  /** The registry holds the name back: no registration exists, and it cannot be
+   *  registered (its RDAP 404 says so — interpretRdap404). Travels with
+   *  available:false; lets a card say "Reserved by the registry" instead of
+   *  "Registered". Label only. */
+  reserved?: boolean;
   /** Registered but parked on an aftermarket marketplace (Sedo, Dan, Afternic, …). */
   forSale?: boolean;
   forSaleVia?: string;
@@ -680,6 +705,20 @@ interface PorkbunResult {
   renewPrice?: number;
 }
 
+/**
+ * A registrar's money field → a number. Porkbun writes prices as strings WITH a
+ * thousands separator — `"6,823.39"`, `"27,291.98"` (live answers for
+ * `online.store`, 2026-11-21) — and `Number("6,823.39")` is NaN. Read as plain
+ * `Number()`, every premium price of $1,000 or more was silently dropped: the
+ * card said "Premium" and showed no figure. Anything that is not a finite,
+ * non-negative amount is `undefined`.
+ */
+export function registrarMoney(raw: unknown): number | undefined {
+  if (raw == null || raw === "") return undefined;
+  const n = typeof raw === "number" ? raw : Number(String(raw).replace(/[,\s]/g, ""));
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
 /** `additional.renewal` is documented as an object ({type, price, regularPrice}) but has also been
  *  seen as a bare number; read both, and nothing else. A missing/unusable quote → undefined. */
 export function porkbunRenewalPrice(renewal: unknown): number | undefined {
@@ -687,12 +726,26 @@ export function porkbunRenewalPrice(renewal: unknown): number | undefined {
     typeof renewal === "object" && renewal !== null
       ? ((renewal as { price?: unknown; regularPrice?: unknown }).price ?? (renewal as { regularPrice?: unknown }).regularPrice)
       : renewal;
-  if (raw == null || raw === "") return undefined;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  const n = registrarMoney(raw);
+  return n != null && n > 0 ? n : undefined;
 }
 
-async function checkPorkbun(domain: string, apiKey: string, secretKey: string): Promise<PorkbunResult | null> {
+/** How a registrar call reports that it was told to slow down. */
+interface RegistrarCallOpts {
+  /** The registrar answered 429; `ms` is how long it asked us to wait. */
+  onThrottle?: (ms: number) => void;
+}
+
+/** The registrar's 429 is the account's real limit, so it is always visible:
+ *  one machine-readable error line, the same for every caller. No name, no key. */
+function reportRegistrarThrottle(resp: Response, opts: RegistrarCallOpts): void {
+  const header = resp.headers.get("retry-after");
+  const seconds = header != null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : null;
+  console.error(JSON.stringify({ src: "porkbun", status: 429, retryAfter: seconds }));
+  opts.onThrottle?.(retryAfterMs(header));
+}
+
+async function checkPorkbun(domain: string, apiKey: string, secretKey: string, opts: RegistrarCallOpts = {}): Promise<PorkbunResult | null> {
   try {
     const resp = await fetch(
       `https://api.porkbun.com/api/json/v3/domain/checkDomain/${encodeURIComponent(domain)}`,
@@ -705,7 +758,8 @@ async function checkPorkbun(domain: string, apiKey: string, secretKey: string): 
     );
     if (!resp.ok) {
       const txt = await resp.text().catch(() => "");
-      console.warn(`porkbun HTTP ${resp.status} for ${domain}: ${txt.slice(0, 200)}`);
+      if (resp.status === 429) reportRegistrarThrottle(resp, opts);
+      else console.warn(`porkbun HTTP ${resp.status} for ${domain}: ${txt.slice(0, 200)}`);
       return null;
     }
     const data = await resp.json();
@@ -714,14 +768,14 @@ async function checkPorkbun(domain: string, apiKey: string, secretKey: string): 
       return null;
     }
     const r = data.response;
-    const price = r.price != null ? Number(r.price) : undefined;
-    const regular = r.regularPrice != null ? Number(r.regularPrice) : undefined;
+    const price = registrarMoney(r.price);
+    const regular = registrarMoney(r.regularPrice);
     const renewal = porkbunRenewalPrice(r.additional?.renewal);
     return {
       available: r.avail === "yes",
       premium: r.premium === "yes",
-      price: Number.isFinite(price) ? price : undefined,
-      regularPrice: Number.isFinite(regular) ? regular : undefined,
+      price,
+      regularPrice: regular,
       renewPrice: renewal,
     };
   } catch (e) {
@@ -739,6 +793,7 @@ async function checkPorkbunBulk(
   domains: string[],
   apiKey: string,
   secretKey: string,
+  opts: RegistrarCallOpts = {},
 ): Promise<Map<string, PorkbunResult>> {
   const out = new Map<string, PorkbunResult>();
   if (domains.length === 0) return out;
@@ -751,7 +806,8 @@ async function checkPorkbunBulk(
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => "");
-      console.warn(`porkbun bulk HTTP ${resp.status}: ${txt.slice(0, 200)}`);
+      if (resp.status === 429) reportRegistrarThrottle(resp, opts);
+      else console.warn(`porkbun bulk HTTP ${resp.status}: ${txt.slice(0, 200)}`);
       return out;
     }
     const data = await resp.json();
@@ -760,13 +816,13 @@ async function checkPorkbunBulk(
       return out;
     }
     for (const [name, raw] of Object.entries(data.domains as Record<string, Record<string, unknown>>)) {
-      const price = raw?.price != null ? Number(raw.price) : undefined;
-      const regular = raw?.regularPrice != null ? Number(raw.regularPrice) : undefined;
+      const price = registrarMoney(raw?.price);
+      const regular = registrarMoney(raw?.regularPrice);
       out.set(name.toLowerCase(), {
         available: raw?.avail === "yes",
         premium: raw?.premium === "yes",
-        price: Number.isFinite(price) ? price : undefined,
-        regularPrice: Number.isFinite(regular) ? regular : undefined,
+        price,
+        regularPrice: regular,
         renewPrice: porkbunRenewalPrice((raw?.additional as { renewal?: unknown } | undefined)?.renewal),
       });
     }
@@ -831,14 +887,13 @@ export function getWarmTldPricingOnly(): Map<string, TldPrice> {
   return pricingCache?.map ?? new Map();
 }
 
-// The first attempt is hard-capped at 4s so nothing that could ever end up on
-// a request path pays a long tail. Porkbun's catalog endpoint measurably takes
-// ~14s to serve its ~80KB payload, so the retries (which only ever run in the
-// background via getTldPricing()/waitUntil) get a realistic budget — otherwise
-// pricing would never load at all and every available domain would lose its
-// price.
-const PRICING_FIRST_TIMEOUT_MS = 4000;
-const PRICING_RETRY_TIMEOUT_MS = 20000;
+// The catalog is ~260 KB and the registrar takes 9–14 s to serve it (measured
+// 2026-11-21: 8.6 s in one request, 12–13 s through this loader). It is only
+// ever loaded in the background — no request awaits it — so every attempt gets
+// the same realistic budget. The first attempt used to be capped at 4 s, from
+// the time the load could sit on a request path; it timed out every time and
+// cost each cold isolate four more seconds without a catalog.
+const PRICING_TIMEOUT_MS = 20000;
 const PRICING_ATTEMPTS = 3;
 
 export async function loadTldPricing(): Promise<Map<string, TldPrice>> {
@@ -852,18 +907,18 @@ export async function loadTldPricing(): Promise<Map<string, TldPrice>> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
-        signal: AbortSignal.timeout(attempt === 1 ? PRICING_FIRST_TIMEOUT_MS : PRICING_RETRY_TIMEOUT_MS),
+        signal: AbortSignal.timeout(PRICING_TIMEOUT_MS),
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       if (data?.status !== "SUCCESS" || !data.pricing) throw new Error("non-success");
       const map = new Map<string, TldPrice>();
       for (const [tld, v] of Object.entries(data.pricing as Record<string, Record<string, string>>)) {
-        const reg = Number(v?.registration);
-        const ren = Number(v?.renewal);
+        // Same writer, same thousands separator: `.inc` renews at "2,060.25" in the
+        // catalog (read 2026-11-21) and used to load as "no renewal price".
         map.set(tld.toLowerCase(), {
-          registration: Number.isFinite(reg) ? reg : undefined,
-          renewal: Number.isFinite(ren) ? ren : undefined,
+          registration: registrarMoney(v?.registration),
+          renewal: registrarMoney(v?.renewal),
         });
       }
       pricingCache = { map, expiresAt: Date.now() + 12 * 60 * 60 * 1000 };
@@ -1082,8 +1137,8 @@ async function resolveDomain(domain: string, deadlineAt?: number): Promise<Domai
     // A taken-by-RDAP win carries the registration year off the same response
     // (rdapP is already resolved here, so this await is instant). DNS-only takens
     // have no RDAP body → no inline year, and fall back to /age as before.
-    const sinceYear = winner === "rdap" ? (await rdapP).sinceYear : undefined;
-    return { domain, available: false, checkedVia: winner, likelyPremium, sinceYear };
+    const rdapWin = winner === "rdap" ? await rdapP : undefined;
+    return { domain, available: false, checkedVia: winner, likelyPremium, sinceYear: rdapWin?.sinceYear, reserved: rdapWin?.reserved || undefined };
   }
 
   const [dns, rdap] = await Promise.all([dnsP, rdapP]);
@@ -1171,22 +1226,111 @@ async function resolveDomain(domain: string, deadlineAt?: number): Promise<Domai
 // connection — which is why the paid third signal is no longer the only way to
 // learn that a name is registry-premium. Per-key overrides can raise it further.
 //
-// The window below is advisory: isolates are cold ~95 % of the time, so it only
-// bites inside one isolate. Porkbun's own 429 (with Retry-After) is the real
-// limit, and a 429 here costs nothing but a missing price.
-const PORKBUN_WINDOW_MS = 60_000;
-const PORKBUN_MAX_DOMAINS_PER_WINDOW = 200;
+// Who may spend it — the site first, the API on what is left — is decided in
+// ./registrar-budget.ts. The ledger is per isolate and therefore advisory;
+// Porkbun's own 429 (with Retry-After) is the real limit, and a 429 costs
+// nothing but a missing price.
 /** Names per bulk call, per Porkbun's cap. */
 export const PORKBUN_BULK_MAX = 25;
-let porkbunSpent: Array<{ at: number; cost: number }> = [];
-function porkbunBudgetReady(cost = 1): boolean {
-  const now = Date.now();
-  porkbunSpent = porkbunSpent.filter((e) => now - e.at < PORKBUN_WINDOW_MS);
-  return porkbunSpent.reduce((sum, e) => sum + e.cost, 0) + cost <= PORKBUN_MAX_DOMAINS_PER_WINDOW;
+const registrarBudget = createQuoteBudget();
+
+/** Up to PORKBUN_BULK_MAX names: the single-name endpoint for one, the bulk
+ *  endpoint for more. Names the registrar did not answer are simply absent. */
+async function registrarQuotes(domains: string[], key: string, secret: string, opts: RegistrarCallOpts = {}): Promise<Map<string, PorkbunResult>> {
+  if (domains.length === 0) return new Map();
+  if (domains.length === 1) {
+    const one = await checkPorkbun(domains[0], key, secret, opts);
+    return one ? new Map([[domains[0].toLowerCase(), one]]) : new Map();
+  }
+  return checkPorkbunBulk(domains, key, secret, opts);
 }
-function consumePorkbunBudget(cost = 1): void {
-  porkbunSpent.push({ at: Date.now(), cost });
+
+/** How long a registrar's refusal is remembered — as long as a premium quote. */
+const REGISTRAR_REFUSAL_TTL_S = 24 * 60 * 60;
+
+/**
+ * The verdict for a name the registry lists as free and a registrar will not
+ * sell: uncertain, never available, never priced. `registrarRefused` marks it
+ * as derived from a cached registrar fact — the one uncertain result that has
+ * something stable behind it, which is why the fact (not this verdict) is
+ * cached. Owner's decision, 2026-11-21: without it the search wave and the API
+ * answered "available" first and the refusal only showed after the next quote.
+ */
+function registrarRefusal(r: DomainCheckResult, isFact = true): DomainCheckResult {
+  return {
+    ...r,
+    available: false,
+    uncertain: true,
+    uncertainReason: "not_sold_at_registrar",
+    // Only a fact is remembered. A refusal from a registrar we do not KNOW to
+    // sell this extension (its catalog is not loaded yet) may mean nothing more
+    // than "we do not carry it": the answer is still uncertain, but it is not
+    // stored — the next request asks again, with the catalog loaded.
+    registrarRefused: isFact ? true : undefined,
+    price: undefined,
+    premium: undefined,
+    premiumRenewPrice: undefined,
+    premiumUnverified: undefined,
+    priceUnverified: undefined,
+  };
 }
+
+/**
+ * What a registrar's answer makes of a name the base pass read as available.
+ *
+ * The registrar is asked about PRICE. It never decides availability:
+ *   • "available, standard tier" → the extension's standard price may be printed;
+ *   • "available, premium"       → the registrar's own figure;
+ *   • "not available"            → the registry says nobody holds the name and a
+ *     registrar will not sell it. Those two do not agree, so the result is
+ *     uncertain (`not_sold_at_registrar`) — never available, never priced, and
+ *     never "taken": no registration exists that we know of. The refusal itself
+ *     is cached as a registrar fact (registrarRefusal). Until 2026-11-21 this
+ *     read as taken and the card said "Registered".
+ *
+ * `plainName`: the name was waiting only for a price (`priceUnverified`) — not a
+ * premium suspect and not the name the visitor typed. A standard quote for such
+ * a name lifts the flag and nothing else: verdict, source and cache lifetime
+ * stay as they were, and the caller prints the extension's standard price.
+ */
+function applyRegistrarQuote(
+  r: DomainCheckResult,
+  pb: PorkbunResult,
+  /** The registrar's own standard first-year price for this extension, when it is
+   *  KNOWN (loaded catalog, else its row in our price table). `undefined` = not known. */
+  registrarStandard: number | undefined,
+  plainName: boolean,
+  /** The registrar is known to sell this extension, so a refusal is about the name. */
+  refusalIsFact: boolean,
+): DomainCheckResult {
+  if (!pb.available) return registrarRefusal(r, refusalIsFact);
+  // Premium is what the registrar SAYS is premium. A price can add to that only
+  // against a standard price we actually know (more than twice it). When the
+  // standard price is unknown the price proves nothing: until 2026-11-21 any
+  // quote of $50 or more then read as premium, and with the catalog still
+  // loading that made standard `.ai` names ($82.70) premium about half the time.
+  const isPremium = pb.premium || (pb.price != null && registrarStandard != null && pb.price > registrarStandard * 2);
+  if (plainName && !isPremium) return { ...r, priceUnverified: undefined };
+  const price = isPremium ? pb.price : (pb.price ?? registrarStandard ?? r.price);
+  return {
+    ...r,
+    checkedVia: "porkbun",
+    price,
+    premium: isPremium || undefined,
+    premiumRenewPrice: confirmedPremiumRenewal(pb, isPremium, price),
+    likelyPremium: isPremium || undefined,
+    uncertain: undefined,
+    // Porkbun IS the registrar check `premiumUnverified` was waiting for.
+    // Once it answers with a price the flag is satisfied. Carrying it forward
+    // next to a verified price told the card to show "Check price" over a $
+    // figure we had confirmed.
+    premiumUnverified: price == null ? r.premiumUnverified : undefined,
+    priceUnverified: price == null ? r.priceUnverified : undefined,
+  };
+}
+
+/** Names whose background quote is in flight in this isolate (one call each). */
+const quotingNow = new Set<string>();
 
 // ---------------------------------------------------------------------------
 // Lazily-created service-role client, reused across requests in this isolate.
@@ -1207,7 +1351,9 @@ export function getServiceClient(): SupabaseClient {
 function buildCacheRow(r: DomainCheckResult, ttl: number) {
   return {
     domain: r.domain,
-    available: r.available,
+    // A refused name is stored as what the REGISTRY said (no registration) plus
+    // the registrar's fact; the uncertain verdict is derived on read, never stored.
+    available: r.registrarRefused ? true : r.available,
     checked_via: r.checkedVia,
     rdap_data: {
       cache_version: CACHE_VERSION,
@@ -1216,6 +1362,9 @@ function buildCacheRow(r: DomainCheckResult, ttl: number) {
       premium_renew_price: r.premiumRenewPrice ?? null,
       likely_premium: r.likelyPremium ?? false,
       premium_unverified: r.premiumUnverified ?? false,
+      price_unverified: r.priceUnverified ?? false,
+      registrar_refused: r.registrarRefused ?? false,
+      reserved: r.reserved ?? false,
       for_sale: r.forSale ?? false,
       for_sale_via: r.forSaleVia ?? null,
       listing_url: r.listingUrl ?? null,
@@ -1290,6 +1439,28 @@ export async function checkDomains(
      *  is bypassed for them and pass 2 runs whenever pass 1 says available, so
      *  a registry-premium name never ships with the standard TLD price. */
     verifyPremium?: ReadonlySet<string>;
+    /** What to do about available names that still wait for a registrar quote
+     *  (`priceUnverified`). A quote costs 0.5–1 s (measured 2026-11-21), so it is
+     *  never part of the verdict itself:
+     *    • unset        — answer at once, flag the names, ask nobody (the site's
+     *                     search wave; it follows up in one bulk request);
+     *    • "await"      — this request IS that follow-up: quote the flagged names,
+     *                     cached ones included, and wait for the registrar;
+     *    • "background" — answer at once and quote after the response, so the
+     *                     next request finds the price in the cache (the API). */
+    quotePrices?: "await" | "background";
+    /** Whose share of the registrar's allowance this request draws on. The API
+     *  passes "api": at most 30 % of a window, never what the site has used
+     *  (./registrar-budget.ts). Default "site". */
+    quoteCaller?: QuoteCaller;
+    /** The allowance ledger; the isolate's own unless a test supplies one. */
+    quoteBudget?: QuoteBudget;
+    /** Does the registrar sell this extension at all? `undefined` = not known
+     *  (its catalog is not loaded yet). Defaults to the loaded catalog. */
+    registrarSells?: (tld: string) => boolean | undefined;
+    /** The registrar's price catalog; the isolate's own unless a test or a
+     *  local run supplies one. An empty map is a catalog that has not loaded. */
+    registrarCatalog?: ReadonlyMap<string, { registration?: number; renewal?: number }>;
   } = {}
 ): Promise<DomainCheckResult[]> {
   const supabase = deps.supabase ?? getServiceClient();
@@ -1305,6 +1476,13 @@ export async function checkDomains(
   const batch = domains.slice(0, 50).filter(isValidDomain);
   if (batch.length === 0) return [];
   const forced = deps.verifyPremium ?? new Set<string>();
+  const quoteMode = deps.quotePrices;
+  const quoteCaller: QuoteCaller = deps.quoteCaller ?? "site";
+  const budget = deps.quoteBudget ?? registrarBudget;
+  // A 429 from the registrar is the account's limit, whoever tripped it: the API
+  // stands back for as long as the registrar asked, so the site is first in line
+  // when the window reopens. Every 429 is logged (reportRegistrarThrottle).
+  const registrarCall: RegistrarCallOpts = { onThrottle: (ms) => budget.backOff("api", ms) };
 
   const porkbunKey = Deno.env.get("PORKBUN_API_KEY");
   const porkbunSecret = Deno.env.get("PORKBUN_SECRET_KEY");
@@ -1356,6 +1534,10 @@ export async function checkDomains(
       // the cautious one — publishing available:true here sold reserved names
       // (`test.dev`, `mail.dev`) whenever Pass 2 missed the 900ms API budget.
       publish({ domain: r.domain, available: false, checkedVia: r.checkedVia, uncertain: true });
+    } else if (r.available && !r.uncertain && hasRegistryPremiumTier(r.domain)) {
+      // A caller whose budget expires reads this as final: the name is
+      // available, its price is not known yet.
+      publish({ ...r, priceUnverified: true });
     } else {
       publish(r);
     }
@@ -1395,6 +1577,8 @@ export async function checkDomains(
         premiumRenewPrice: typeof meta.premium_renew_price === "number" ? meta.premium_renew_price : undefined,
         likelyPremium: meta.likely_premium as boolean | undefined,
         premiumUnverified: meta.premium_unverified as boolean | undefined,
+        priceUnverified: meta.price_unverified === true ? true : undefined,
+        reserved: meta.reserved === true ? true : undefined,
         // Additive; absent on rows written before Phase 2 → undefined → the MCP
         // simply falls back to /age for those until they refresh.
         sinceYear: meta.since_year as number | undefined,
@@ -1402,10 +1586,12 @@ export async function checkDomains(
         forSaleVia: meta.for_sale_via as string | undefined,
         listingUrl: meta.listing_url as string | undefined,
       };
-      cachedMap.set(c.domain, result);
+      // The row holds facts; the verdict for a refused name is derived here.
+      const derived = meta.registrar_refused === true && c.available ? registrarRefusal(result) : result;
+      cachedMap.set(c.domain, derived);
       pruneHotCache();
       hotCache.delete(c.domain);
-      hotCache.set(c.domain, { result, expiresAt: nowMs + HOT_CACHE_TTL_MS });
+      hotCache.set(c.domain, { result: derived, expiresAt: nowMs + HOT_CACHE_TTL_MS });
     }
   }
   l2Settled = true;
@@ -1582,17 +1768,47 @@ export async function checkDomains(
     }
   }
 
-  // ---- Standard price enrichment (free Porkbun pricing catalog) --------
-  const pricing = getWarmTldPricingOnly();
+  // ---- Price: what may be printed next to an available name ------------
+  // The verdict above is final. What follows only decides the price, and it is
+  // strict: on an extension whose registry may price one name as premium, the
+  // standard price is printed only for a name a registrar has quoted.
+  const pricing: ReadonlyMap<string, TldPrice> = deps.registrarCatalog ?? getWarmTldPricingOnly();
 
-  const neededTlds = [...new Set(
-    fresh.filter((r) => r.available && r.price == null).map((r) => r.domain.split(".").slice(1).join("."))
-  )];
+  // This request is the follow-up for names that were answered without a price:
+  // the cached ones still waiting join the quote pass below.
+  if (quoteMode === "await") {
+    for (const [d, c] of [...cachedMap]) {
+      if (c.available && !c.uncertain && c.priceUnverified) {
+        fresh.push({ ...c });
+        cachedMap.delete(d);
+      }
+    }
+  }
+
+  // Flag every fresh name that still needs a quote. Not the premium suspects
+  // (they have their own, stricter state) and not a verdict the third signal
+  // gave: that one already says whether the name is premium.
+  for (let i = 0; i < fresh.length; i++) {
+    const r = fresh[i];
+    if (
+      r.available && !r.uncertain && r.price == null &&
+      !r.premium && !r.likelyPremium && !r.premiumUnverified && !r.priceUnverified &&
+      (r.checkedVia === "rdap" || r.checkedVia === "whois") &&
+      hasRegistryPremiumTier(r.domain)
+    ) {
+      fresh[i] = { ...r, priceUnverified: true };
+    }
+  }
+
+  const tldOf = (domain: string) => domain.split(".").slice(1).join(".");
+  const neededTlds = [...new Set(fresh.filter((r) => r.available && r.price == null).map((r) => tldOf(r.domain)))];
   const dbPrice = new Map<string, number>();
+  /** The quoting registrar's own row in our price table, per extension. */
+  const dbRegistrarPrice = new Map<string, number>();
   if (neededTlds.length > 0) {
     const { data: priceRows } = await supabase
       .from("registrar_prices")
-      .select("tld, reg_price")
+      .select("tld, registrar, reg_price")
       .eq("supported", true)
       .in("tld", neededTlds);
     for (const row of priceRows ?? []) {
@@ -1600,64 +1816,72 @@ export async function checkDomains(
       if (!Number.isFinite(v)) continue;
       const cur = dbPrice.get(row.tld);
       if (cur == null || v < cur) dbPrice.set(row.tld, v);
+      if (row.registrar === "Porkbun") dbRegistrarPrice.set(row.tld, v);
+    }
+  }
+  /** What the registrar itself charges for a standard name on this extension:
+   *  its loaded catalog, else its row in our price table (the site's extensions
+   *  are all there, so a catalog still loading does not leave them unknown),
+   *  else unknown. */
+  const registrarStandardFor = (domain: string) =>
+    pricing.get(tldOf(domain))?.registration ?? dbRegistrarPrice.get(tldOf(domain));
+  /** The extension's standard first-year price: the cheapest registrar we track,
+   *  else the registrar catalog, else what the registrar just quoted. */
+  const standardPriceFor = (domain: string, quoted?: number) =>
+    dbPrice.get(tldOf(domain)) ?? pricing.get(tldOf(domain))?.registration ?? quoted;
+
+  // ---- Registrar quote pass (bulk, 200 domains / 60 s per account) -------
+  // Where a registry-premium name gets its REAL price — and, since 2026-11-21,
+  // where an ordinary name on a premium-tier extension earns the standard one.
+  // Always asked: premium suspects and the name the visitor typed (`forced`).
+  // Asked only when this request is the price follow-up: names waiting for a
+  // quote. Order = who waits first: the typed name, the suspects (shortest
+  // label first), then the waiting names in the order the caller sent them.
+  const isSuspect = (r: DomainCheckResult) => r.premium === true || r.likelyPremium === true;
+  const order = new Map(batch.map((d, i) => [d, i]));
+  const rank = (r: DomainCheckResult) => (forced.has(r.domain) ? 0 : isSuspect(r) ? 1 : 2);
+  // The registrar cannot quote an extension it does not sell. Asking anyway got
+  // "not available", which says nothing about the name — so such a name is not
+  // asked about at all: it stays available, and its price stays unknown.
+  const registrarSells = deps.registrarSells ?? ((tld: string) => (pricing.size > 0 ? pricing.has(tld) : undefined));
+  const quotable = (r: DomainCheckResult) => registrarSells(tldOf(r.domain)) !== false;
+  const quoteCandidates = fresh
+    .filter((r) =>
+      r.available && r.checkedVia !== "porkbun" && quotable(r) &&
+      (isSuspect(r) || forced.has(r.domain) || (quoteMode === "await" && r.priceUnverified === true))
+    )
+    .sort((a, b) =>
+      rank(a) - rank(b) ||
+      (rank(a) === 2
+        ? (order.get(a.domain) ?? 0) - (order.get(b.domain) ?? 0)
+        : a.domain.split(".")[0].length - b.domain.split(".")[0].length)
+    );
+  const quoteTargets = porkbun ? quoteCandidates.slice(0, Math.min(PORKBUN_BULK_MAX, budget.room(quoteCaller))) : [];
+  /** What the registrar charged for a name it called standard — the last resort
+   *  when neither our price table nor the catalog knows the extension. */
+  const quotedStandard = new Map<string, number>();
+  if (porkbun && quoteTargets.length > 0) {
+    budget.spend(quoteCaller, quoteTargets.length);
+    const quotes = await registrarQuotes(quoteTargets.map((r) => r.domain), porkbun.key, porkbun.secret, registrarCall);
+    for (const target of quoteTargets) {
+      const pb = quotes.get(target.domain.toLowerCase());
+      if (!pb) continue;
+      const idx = fresh.findIndex((r) => r.domain === target.domain);
+      if (idx < 0) continue;
+      const plainName = target.priceUnverified === true && !isSuspect(target) && !forced.has(target.domain);
+      if (pb.price != null) quotedStandard.set(target.domain, pb.price);
+      fresh[idx] = applyRegistrarQuote(fresh[idx], pb, registrarStandardFor(target.domain), plainName, registrarSells(tldOf(target.domain)) === true);
     }
   }
 
+  // ---- Standard price ---------------------------------------------------
   for (let i = 0; i < fresh.length; i++) {
     const r = fresh[i];
-    // Don't attach a standard retail price to likely-premium names until a
-    // registrar has verified the real price.
-    if (!r.available || r.price != null || r.likelyPremium) continue;
-    const tld = r.domain.split(".").slice(1).join(".");
-    const p = dbPrice.get(tld) ?? pricing.get(tld)?.registration;
+    // No standard price for a premium suspect until a registrar has verified the
+    // real one, and none for a name still waiting for its quote.
+    if (!r.available || r.price != null || r.likelyPremium || r.priceUnverified) continue;
+    const p = standardPriceFor(r.domain, quotedStandard.get(r.domain));
     if (p != null) fresh[i] = { ...r, price: p };
-  }
-
-  // ---- Porkbun verification pass (bulk, 200 domains/60s) ----------------
-  // This is where a registry-premium name gets its REAL price, and since
-  // 2026-09-16 it is also what replaced the paid premium check on the typed
-  // name. Candidates: every available premium suspect plus the typed name.
-  const porkbunTargets = fresh
-    .filter((r) => r.available && (r.premium || r.likelyPremium || forced.has(r.domain)) && r.checkedVia !== "porkbun")
-    // The name the visitor asked about first, then the shortest SLD (most likely premium).
-    .sort((a, b) => Number(forced.has(b.domain)) - Number(forced.has(a.domain)) || a.domain.split(".")[0].length - b.domain.split(".")[0].length)
-    .slice(0, PORKBUN_BULK_MAX);
-  if (porkbun && porkbunTargets.length > 0 && porkbunBudgetReady(porkbunTargets.length)) {
-    consumePorkbunBudget(porkbunTargets.length);
-    const quotes = porkbunTargets.length === 1
-      ? new Map([[porkbunTargets[0].domain.toLowerCase(), await checkPorkbun(porkbunTargets[0].domain, porkbun.key, porkbun.secret)]])
-      : await checkPorkbunBulk(porkbunTargets.map((r) => r.domain), porkbun.key, porkbun.secret);
-    for (const target of porkbunTargets) {
-      const pb = quotes.get(target.domain.toLowerCase());
-      if (pb) {
-        const idx = fresh.findIndex((r) => r.domain === target.domain);
-        if (idx >= 0) {
-          const standard = pricing.get(target.domain.split(".").slice(1).join("."))?.registration;
-          const isPremium =
-            pb.premium ||
-            (pb.price != null && standard != null && pb.price > standard * 2) ||
-            (pb.price != null && standard == null && pb.price >= 50);
-          const price = pb.available
-            ? (isPremium ? pb.price : (pb.price ?? standard ?? fresh[idx].price))
-            : undefined;
-          fresh[idx] = {
-            ...fresh[idx],
-            available: pb.available,
-            checkedVia: "porkbun",
-            price,
-            premium: pb.available ? (isPremium || undefined) : undefined,
-            premiumRenewPrice: confirmedPremiumRenewal(pb, isPremium, price),
-            likelyPremium: isPremium || undefined,
-            uncertain: undefined,
-            // Porkbun IS the registrar check `premiumUnverified` was waiting for.
-            // Once it answers with a price the flag is satisfied; for a taken
-            // name it is moot. Carrying it forward next to a verified price told
-            // the card to show "Check price" over a $ figure we had confirmed.
-            premiumUnverified: pb.available && price == null ? fresh[idx].premiumUnverified : undefined,
-          };
-        }
-      }
-    }
   }
 
   if (forced.size > 0) {
@@ -1674,7 +1898,9 @@ export async function checkDomains(
   // Cache only trustworthy results, with tiered TTL.
   const cacheable = fresh
     .map((r) => {
-      let ttl = ttlSecondsFor(r.checkedVia, r.uncertain === true, r.available);
+      let ttl = r.registrarRefused
+        ? REGISTRAR_REFUSAL_TTL_S // the fact is cached; the uncertain verdict is derived on read
+        : ttlSecondsFor(r.checkedVia, r.uncertain === true, r.available);
       // premium-unverified "available" has no confirmed price — don't lock it in
       // for hours; re-check soon so a real price can attach on a warmer isolate.
       if (r.premiumUnverified) ttl = Math.min(ttl, 600);
@@ -1703,6 +1929,56 @@ export async function checkDomains(
     else await write;
   }
 
+  // ---- Background quote (the API) ----------------------------------------
+  // The answer above has already been built without a price for the names that
+  // wait for one. Ask the registrar after the response, and store what it says:
+  // the next request for the same name finds the price — or the premium price,
+  // or "not available after all" — in the cache.
+  if (quoteMode === "background" && porkbun) {
+    // Nobody is waiting for this quote. It takes only what the site has left
+    // of the allowance, and when there is nothing left it simply does not run.
+    const later = fresh
+      .filter((r) => r.available && !r.uncertain && r.priceUnverified === true && quotable(r) && !quotingNow.has(r.domain))
+      .slice(0, Math.min(PORKBUN_BULK_MAX, budget.room(quoteCaller)));
+    if (later.length > 0) {
+      budget.spend(quoteCaller, later.length);
+      for (const r of later) quotingNow.add(r.domain);
+      const job = (async () => {
+        try {
+          const quotes = await registrarQuotes(later.map((r) => r.domain), porkbun.key, porkbun.secret, registrarCall);
+          const rows: ReturnType<typeof buildCacheRow>[] = [];
+          for (const r of later) {
+            const pb = quotes.get(r.domain.toLowerCase());
+            if (!pb) continue;
+            let quoted = applyRegistrarQuote(r, pb, registrarStandardFor(r.domain), true, registrarSells(tldOf(r.domain)) === true);
+            if (quoted.available && quoted.price == null && !quoted.priceUnverified) {
+              const p = standardPriceFor(r.domain, pb.price);
+              if (p != null) quoted = { ...quoted, price: p };
+            }
+            // A refusal is stored as the registrar fact it is, for a day; the
+            // next request derives the uncertain verdict from it at once.
+            const ttl = quoted.registrarRefused
+              ? REGISTRAR_REFUSAL_TTL_S
+              : ttlSecondsFor(quoted.checkedVia, quoted.uncertain === true, quoted.available);
+            if (ttl <= 0) continue;
+            const capped = quoted.available && quoted.price == null ? Math.min(ttl, 600) : ttl;
+            hotCache.delete(r.domain);
+            hotCache.set(r.domain, { result: quoted, expiresAt: Date.now() + Math.min(capped * 1000, HOT_CACHE_TTL_MS) });
+            rows.push(buildCacheRow(quoted, capped));
+          }
+          if (rows.length > 0) await supabase.from("domain_cache").upsert(rows, { onConflict: "domain" });
+        } catch (e) {
+          console.warn(`background quote failed: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          for (const r of later) quotingNow.delete(r.domain);
+        }
+      })();
+      const quoteRt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+      if (quoteRt?.waitUntil) quoteRt.waitUntil(job);
+      else await job;
+    }
+  }
+
   // ---- Background registration-year warm --------------------------------
   // A taken name's availability is usually decided by DNS (has-records) BEFORE
   // the slower RDAP returns, so resolveDomain hands back no inline registration
@@ -1714,7 +1990,7 @@ export async function checkDomains(
   // the domain is no longer a target. Edge-only (EdgeRuntime.waitUntil) so it can
   // never leak network calls into the test runner / local dev.
   const yearWarm = cacheable.filter(
-    ({ r }) => !r.available && !r.uncertain && r.sinceYear == null && !warmingYears.has(r.domain),
+    ({ r }) => !r.available && !r.uncertain && !r.reserved && r.sinceYear == null && !warmingYears.has(r.domain),
   );
   const warmRt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
   if (yearWarm.length > 0 && warmRt?.waitUntil) {
