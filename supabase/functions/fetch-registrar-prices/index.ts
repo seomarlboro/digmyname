@@ -5,8 +5,10 @@ import {
   parseNamecheapMarkdown,
   parseNamecheapTldList,
   parseOvhTldPage,
+  parsePorkbunCatalog,
   parseTldListExtensions,
   parseTldSpyMarkdown,
+  priceRow,
   rotationSlice,
   stripTags,
   TLDLIST_REGISTRARS,
@@ -407,21 +409,7 @@ Deno.serve(async (req) => {
           report.errors.push(`porkbun catalog HTTP ${resp.status} status=${data?.status}`);
         } else {
           report.fetched = 1;
-          for (const tld of tlds) {
-            const v = data.pricing[tld] as Record<string, string> | undefined;
-            const reg = Number(v?.registration);
-            const renew = Number(v?.renewal);
-            const transfer = v?.transfer != null ? Number(v.transfer) : NaN;
-            if (Number.isFinite(reg) && reg > 0) {
-              prices.push({
-                registrar: "Porkbun",
-                tld,
-                reg_price: reg,
-                renew_price: Number.isFinite(renew) && renew > 0 ? renew : reg,
-                transfer_price: Number.isFinite(transfer) ? transfer : null,
-              });
-            }
-          }
+          prices.push(...parsePorkbunCatalog(data.pricing, tlds));
           report.parsed = prices.length;
         }
       } catch (e) {
@@ -543,20 +531,7 @@ Deno.serve(async (req) => {
     let upserted = 0;
     const upsertErrors: string[] = [];
     for (const p of allPrices) {
-      const row: Record<string, unknown> = {
-        registrar: p.registrar,
-        tld: p.tld,
-        reg_price: p.reg_price,
-        renew_price: p.renew_price,
-        transfer_price: p.transfer_price,
-        supported: true,
-        verified_at: now,
-        updated_at: now,
-      };
-      if (p.icann_fee !== undefined) row.icann_fee = p.icann_fee;
-      if (p.promo_code !== undefined) row.promo_code = p.promo_code;
-      if (p.whois_privacy !== undefined) row.whois_privacy = p.whois_privacy;
-      const { error } = await supabase.from("registrar_prices").upsert(row, { onConflict: "registrar,tld" });
+      const { error } = await supabase.from("registrar_prices").upsert(priceRow(p, now), { onConflict: "registrar,tld" });
       if (error) {
         upsertErrors.push(`${p.registrar}/${p.tld}: ${error.message}`);
         console.error(`Upsert error for ${p.registrar}/${p.tld}:`, error.message);

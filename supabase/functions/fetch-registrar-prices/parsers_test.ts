@@ -1,12 +1,16 @@
 import { assertEquals, assertStrictEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  dollarFigures,
+  exactTld,
   mergePrices,
   parseGodaddyTldPage,
   parseNamecheapMarkdown,
   parseNamecheapTldList,
   parseOvhTldPage,
+  parsePorkbunCatalog,
   parseTldListExtensions,
   parseTldSpyMarkdown,
+  priceRow,
   rotationSlice,
   stripTags,
   weekIndex,
@@ -88,6 +92,67 @@ Deno.test("tldspy markdown rows keep working", () => {
   assertEquals(parseTldSpyMarkdown(md, "Cloudflare", new Set(["com"])), [
     { registrar: "Cloudflare", tld: "com", reg_price: 10.46, renew_price: 10.46, transfer_price: 10.46 },
   ]);
+});
+
+Deno.test("tldspy: a second-level zone never overwrites the extension it starts with", () => {
+  // Live from mid-November to December 2026: `.co.uk` was read as `.co`, `.org.uk` as `.org`,
+  // `.com.mx` as `.com`, and the last row won — /tld/com said "register $4.18".
+  const md = [
+    "| .com | $10.46 | $10.46 | $10.46 |",
+    "| .co | $23.99 | $25.99 | $25.99 |",
+    "| .org | $7.50 | $10.11 | $10.11 |",
+    "| .co.uk | $5.30 | $5.42 | $0.00 |",
+    "| .org.uk | $5.30 | $5.42 | $0.00 |",
+    "| .com.mx | $4.18 | $6.73 | $4.18 |",
+    "| .com | $99.00 | $99.00 | $99.00 |",
+  ].join("\n");
+  const rows = parseTldSpyMarkdown(md, "Spaceship", new Set(["com", "co", "org"]));
+  assertEquals(rows.map((r) => [r.tld, r.reg_price, r.renew_price]), [["com", 10.46, 10.46], ["co", 23.99, 25.99], ["org", 7.5, 10.11]]);
+});
+
+Deno.test("exactTld: one label, linked or not; nothing else", () => {
+  assertEquals([".com", "[.io](https://tldspy.com/tld/io)", "**.agency**", ".COM*"].map(exactTld), ["com", "io", "agency", "com"]);
+  assertEquals([".co.uk", "[.org.uk](https://tldspy.com/tld/org.uk)", "[com](https://tldspy.com/tld/com)", "TLD"].map(exactTld), [null, null, null, null]);
+});
+
+Deno.test("a comma is a thousands separator in every source", () => {
+  assertEquals(dollarFigures("was $2,060.25 now $257.98"), [2060.25, 257.98]);
+  const [inc] = parseTldSpyMarkdown("| .inc | $299.99 | $3,000.20 | - |", "GoDaddy", new Set(["inc"]));
+  assertEquals([inc.reg_price, inc.renew_price, inc.transfer_price], [299.99, 3000.2, null]);
+});
+
+Deno.test("a quote for the whole minimum term is stored per year", () => {
+  const read = (row: string, tld: string) => parseTldSpyMarkdown(row, "Cloudflare", new Set([tld])).map((r) => [r.reg_price, r.renew_price])[0];
+  assertEquals(read("| .ai | $160.00 | $80.00 | $80.00 |", "ai"), [80, 80]);
+  assertEquals(read("| .ai | $104.99 | $159.99 | $159.99 |", "ai"), [104.99, 159.99]); // already per year
+  assertEquals(read("| .xyz | $20.00 | $10.00 | $10.00 |", "xyz"), [20, 10]); // no minimum term there
+});
+
+Deno.test("Porkbun: renewal over $1,000 is read, a missing renewal is never invented", () => {
+  const catalog = {
+    com: { registration: "11.81", renewal: "11.81", transfer: "11.81" },
+    inc: { registration: "257.98", renewal: "2,060.25", transfer: "2,060.25" },
+    buy: { registration: "9.00" },
+  };
+  assertEquals(parsePorkbunCatalog(catalog, ["com", "inc", "buy", "zzz"]), [
+    { registrar: "Porkbun", tld: "com", reg_price: 11.81, renew_price: 11.81, transfer_price: 11.81 },
+    { registrar: "Porkbun", tld: "inc", reg_price: 257.98, renew_price: 2060.25, transfer_price: 2060.25 },
+  ]);
+  assertEquals(parsePorkbunCatalog(null, ["com"]), []);
+});
+
+Deno.test("OVH: prices from the page's structured FAQ (layout since autumn 2026)", async () => {
+  assertEquals(parseOvhTldPage(await fixture("ovh-io.faq.html"), "io"), { registrar: "OVHcloud", tld: "io", reg_price: 35.82, renew_price: 62.69, transfer_price: 50.69 });
+  assertEquals(parseOvhTldPage(await fixture("ovh-ai.faq.html"), "ai"), { registrar: "OVHcloud", tld: "ai", reg_price: 77.39, renew_price: 130.79, transfer_price: 143.56 });
+  assertStrictEquals(parseOvhTldPage(await fixture("ovh-io.faq.html"), "agency"), null);
+});
+
+Deno.test("priceRow: a price that arrives without a promo code clears the old code, fee and privacy survive", () => {
+  const base = { registrar: "Spaceship", tld: "com", reg_price: 9.08, renew_price: 10.18, transfer_price: 9.08 };
+  const row = priceRow(base, "2026-12-23T00:00:00Z");
+  assertStrictEquals(row.promo_code, null);
+  assertEquals(["icann_fee" in row, "whois_privacy" in row], [false, false]);
+  assertStrictEquals(priceRow({ ...base, promo_code: "COM67" }, "x").promo_code, "COM67");
 });
 
 Deno.test("mergePrices: the registrar's own page overrides the aggregator, ICANN fee survives", () => {

@@ -12,10 +12,13 @@
 //     long tail.
 //   - Porkbun public catalog (JSON, no auth): every TLD.
 //   - Namecheap "full TLD list" page (server-rendered table, 50 TLDs).
-//   - OVHcloud per-TLD pages: server-rendered Astro islands carrying a
-//     `tldPrices` JSON blob (installation / renewal / transfer).
+//   - OVHcloud per-TLD pages: a schema.org FAQPage block with "Creating / Renewing /
+//     Transferring your .tld" answers (since autumn 2026), or the older Astro-island
+//     `tldPrices` JSON blob.
 //   - GoDaddy per-TLD pages: server-rendered "Starting at <s>$regular</s> $promo /1st yr",
 //     sometimes with "N-year purchase required".
+
+import { registrarMoney } from "../_shared/money.ts";
 
 export interface ParsedPrice {
   registrar: string;
@@ -25,17 +28,17 @@ export interface ParsedPrice {
   transfer_price: number | null;
   /** Only some sources publish it; undefined leaves the stored value alone. */
   icann_fee?: number | null;
-  /** First-year promo code the price depends on; undefined leaves the stored value alone. */
+  /** First-year promo code the price depends on; none clears the stored one. */
   promo_code?: string | null;
   /** Free WHOIS privacy; undefined leaves the stored value alone. */
   whois_privacy?: boolean;
 }
 
-const price = (s: string | undefined | null): number | null => {
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-};
+/** A price as a registrar writes it: "2,060.25" is two thousand, never 2. */
+const price = (s: string | undefined | null): number | null => registrarMoney(s) ?? null;
+
+/** The digits of a price inside a larger pattern, thousands separators included. */
+const MONEY = String.raw`\d[\d,]*(?:\.\d+)?`;
 
 export function decodeHtmlEntities(s: string): string {
   return s
@@ -54,34 +57,72 @@ export function stripTags(html: string): string {
 
 /** All "$12.34" figures in a text, in order. */
 export function dollarFigures(text: string): number[] {
-  return [...text.matchAll(/\$\s*(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1])).filter((n) => Number.isFinite(n));
+  return [...text.matchAll(new RegExp(`\\$\\s*(${MONEY})`, "g"))].map((m) => price(m[1])).filter((n): n is number => n != null);
 }
 
 /* ── tldspy.com per-registrar page (Firecrawl markdown) ────────────────── */
 
+/**
+ * The extension a table cell names, or null when it is not a single label.
+ * `.co.uk` is not `.co`: reading only the first label once wrote the .uk
+ * family's prices over the real .com, .org, .co and .me rows.
+ */
+export function exactTld(cell: string): string | null {
+  return cell.match(/(?:^|[^\w.-])\.([a-z0-9-]+)(?![\w-]|\.\w)/i)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * Registries that sell no single year. Some registrars quote the whole first
+ * term for these ("$160, renews at $80"), others quote per year; our columns are
+ * per year, so a quote that is exactly the term total is brought back to one.
+ */
+export const MIN_TERM_YEARS: Readonly<Record<string, number>> = { ai: 2 };
+
+export function perYearRegistration(tld: string, reg: number, renew: number): number {
+  const years = MIN_TERM_YEARS[tld];
+  return years && Math.abs(reg - renew * years) < 0.01 ? renew : reg;
+}
+
 export function parseTldSpyMarkdown(markdown: string, registrar: string, tracked: ReadonlySet<string>): ParsedPrice[] {
-  const results: ParsedPrice[] = [];
+  // The first exact row wins: a page that repeats an extension lower down does
+  // not get to overwrite it.
+  const results = new Map<string, ParsedPrice>();
   // TLDSpy uses markdown tables: | .com | $10.46 | $10.46 | $10.46 | ...
   for (const line of markdown.split("\n")) {
     if (!line.includes("|") || !line.includes("$")) continue;
     const cells = line.split("|").map((c) => c.trim()).filter(Boolean);
     if (cells.length < 4) continue;
-    const tldMatch = cells[0].match(/\.(\w+)/);
-    if (!tldMatch) continue;
-    const tld = tldMatch[1].toLowerCase();
-    if (!tracked.has(tld)) continue;
-    const prices = cells.slice(1).map((c) => {
-      const m = c.match(/\$?([\d.]+)/);
-      return m ? parseFloat(m[1]) : null;
-    });
+    const tld = exactTld(cells[0]);
+    if (!tld || !tracked.has(tld) || results.has(tld)) continue;
+    const prices = cells.slice(1).map((c) => price(c.match(new RegExp(MONEY))?.[0]));
     const regPrice = prices[0];
     const renewPrice = prices[1];
     const transferPrice = prices[2] ?? null;
     if (regPrice != null && renewPrice != null && regPrice > 0 && renewPrice > 0) {
-      results.push({ registrar, tld, reg_price: regPrice, renew_price: renewPrice, transfer_price: transferPrice });
+      results.set(tld, { registrar, tld, reg_price: perYearRegistration(tld, regPrice, renewPrice), renew_price: renewPrice, transfer_price: transferPrice });
     }
   }
-  return results;
+  return [...results.values()];
+}
+
+/* ── Porkbun public catalog (JSON) ─────────────────────────────────────── */
+
+/**
+ * `{ com: { registration: "11.81", renewal: "11.81", transfer: "11.81" }, inc: { renewal: "2,060.25", … } }`.
+ * A row without a readable renewal is dropped: the renewal is the number people
+ * come here for, and repeating the first-year price in its place invents it.
+ */
+export function parsePorkbunCatalog(pricing: unknown, tlds: Iterable<string>): ParsedPrice[] {
+  const out: ParsedPrice[] = [];
+  if (!pricing || typeof pricing !== "object") return out;
+  for (const tld of tlds) {
+    const v = (pricing as Record<string, Record<string, unknown> | undefined>)[tld];
+    const reg = registrarMoney(v?.registration);
+    const renew = registrarMoney(v?.renewal);
+    if (!reg || !renew) continue;
+    out.push({ registrar: "Porkbun", tld, reg_price: reg, renew_price: renew, transfer_price: registrarMoney(v?.transfer) ?? null });
+  }
+  return out;
 }
 
 /* ── Namecheap full TLD list (server-rendered HTML table) ──────────────── */
@@ -158,13 +199,52 @@ export function weekIndex(now = new Date()): number {
 
 /* ── OVHcloud per-TLD page ─────────────────────────────────────────────── */
 
+/** Every schema.org Question on a page: name → answer text without tags. */
+function faqAnswers(html: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object") return;
+    const o = node as Record<string, unknown>;
+    const text = (o.acceptedAnswer as { text?: unknown } | undefined)?.text;
+    if (o["@type"] === "Question" && typeof o.name === "string" && typeof text === "string") out.set(o.name.trim(), stripTags(text));
+    Object.values(o).forEach(walk);
+  };
+  for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+    try {
+      walk(JSON.parse(m[1]));
+    } catch {
+      /* one broken block does not hide the others */
+    }
+  }
+  return out;
+}
+
 /**
- * The page embeds, HTML-encoded, an Astro-island prop blob:
+ * Current pages answer in structured data:
+ *   "Creating your .io domain name"     → "… Price : $62.99 $35.82"   (struck regular price, then today's)
+ *   "Renewing your .io domain name"     → "… Price : $62.69 /year"
+ *   "Transferring your .io domain name" → "Price : $50.69 …"
+ * The question names the extension, so a redirect to another page yields nothing.
+ */
+function parseOvhFaq(html: string, tld: string): ParsedPrice | null {
+  const faq = faqAnswers(html);
+  const figure = (verb: string) => dollarFigures((faq.get(`${verb} your .${tld} domain name`) ?? "").split(/Price\s*:/)[1] ?? "").at(-1) ?? null;
+  const reg = figure("Creating");
+  const renew = figure("Renewing");
+  if (!reg || !renew) return null;
+  return { registrar: "OVHcloud", tld, reg_price: reg, renew_price: renew, transfer_price: figure("Transferring") };
+}
+
+/**
+ * The older layout embeds, HTML-encoded, an Astro-island prop blob:
  *   "tld":[0,"agency"],"tldPrices":[0,{"installation":[0,{"formatted":[0,"$6.92"],"raw":[0,"6.92"],…}],
  *   "renewal":[0,{…"raw":[0,"30.09"]}],"transfer":[0,{…"raw":[0,"29.49"]}],…
  * `installation` is the first-year price with the current promotion applied.
  */
 export function parseOvhTldPage(html: string, tld: string): ParsedPrice | null {
+  const fromFaq = parseOvhFaq(html, tld);
+  if (fromFaq) return fromFaq;
   const decoded = decodeHtmlEntities(html);
   const anchor = decoded.indexOf(`"tld":[0,"${tld}"],"tldPrices":[0,{`);
   if (anchor === -1) return null;
@@ -194,10 +274,10 @@ export function parseGodaddyTldPage(html: string, tld: string): ParsedPrice | nu
   const start = html.indexOf("Starting at");
   if (start === -1) return null;
   const block = html.slice(start, start + 2500);
-  const struck = price(block.match(/<s>[\s\S]*?\$\s*([\d.]+)[\s\S]*?<\/s>/)?.[1]);
-  const promo = price(block.match(/text-purchase[\s\S]*?\$\s*([\d.]+)/)?.[1]);
+  const struck = price(block.match(/<s>[\s\S]*?\$\s*([\d.,]+)[\s\S]*?<\/s>/)?.[1]);
+  const promo = price(block.match(/text-purchase[\s\S]*?\$\s*([\d.,]+)/)?.[1]);
   const text = stripTags(block);
-  const regular = struck ?? price(text.match(/Additional year\(s\)\s*\$\s*([\d.]+)/)?.[1]) ?? promo ?? dollarFigures(text)[0] ?? null;
+  const regular = struck ?? price(text.match(/Additional year\(s\)\s*\$\s*([\d.,]+)/)?.[1]) ?? promo ?? dollarFigures(text)[0] ?? null;
   if (regular == null || regular <= 0) return null;
   const termRequired = /purchase required/i.test(text);
   const firstYear = promo != null && !termRequired ? promo : regular;
@@ -224,6 +304,29 @@ export function mergePrices(...lists: ParsedPrice[][]): ParsedPrice[] {
     }
   }
   return [...byKey.values()];
+}
+
+/**
+ * The `registrar_prices` row for a freshly read price. The fee and the privacy
+ * flag are facts about the registrar and survive a source that does not mention
+ * them. A promo code belongs to the price it was published with, so a price that
+ * arrives without one clears it — codes outlived their promotions for months.
+ */
+export function priceRow(p: ParsedPrice, now: string): Record<string, unknown> {
+  const row: Record<string, unknown> = {
+    registrar: p.registrar,
+    tld: p.tld,
+    reg_price: p.reg_price,
+    renew_price: p.renew_price,
+    transfer_price: p.transfer_price,
+    promo_code: p.promo_code ?? null,
+    supported: true,
+    verified_at: now,
+    updated_at: now,
+  };
+  if (p.icann_fee !== undefined) row.icann_fee = p.icann_fee;
+  if (p.whois_privacy !== undefined) row.whois_privacy = p.whois_privacy;
+  return row;
 }
 
 /* ── tld-list.com API: POST https://api.tld-list.com/v1/extension/get ──── */

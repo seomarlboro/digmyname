@@ -10,6 +10,7 @@
 // This module contains NO HTTP handling and NO rate limiting: those stay in
 // the HTTP wrappers. Availability/pricing logic is unchanged.
 // ============================================================================
+import { registrarMoney } from "./money.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   hasRegistryPremiumTier,
@@ -705,19 +706,8 @@ interface PorkbunResult {
   renewPrice?: number;
 }
 
-/**
- * A registrar's money field → a number. Porkbun writes prices as strings WITH a
- * thousands separator — `"6,823.39"`, `"27,291.98"` (live answers for
- * `online.store`, 2026-11-21) — and `Number("6,823.39")` is NaN. Read as plain
- * `Number()`, every premium price of $1,000 or more was silently dropped: the
- * card said "Premium" and showed no figure. Anything that is not a finite,
- * non-negative amount is `undefined`.
- */
-export function registrarMoney(raw: unknown): number | undefined {
-  if (raw == null || raw === "") return undefined;
-  const n = typeof raw === "number" ? raw : Number(String(raw).replace(/[,\s]/g, ""));
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
-}
+
+export { registrarMoney };
 
 /** `additional.renewal` is documented as an object ({type, price, regularPrice}) but has also been
  *  seen as a bare number; read both, and nothing else. A missing/unusable quote → undefined. */
