@@ -64,7 +64,7 @@ All notable changes to DigMyName.
 - The four edge functions, then a price run: 315 prices from all six registrars (Cloudflare 51, GoDaddy 53, Namecheap 53, OVHcloud 52, Porkbun 53, Spaceship 53) in 42 s, no scraper errors. Firecrawl v2 works. The site was built after that run, so `/tld/<tld>` carries the new prices.
 - `/pricing` no longer says "0 tracked at a single registrar": every extension now has at least two, and the sentence appears only when there is something to count (`pricingLede`, `pricing.test.ts`).
 - The Worker in front of `api.digmyname.com` no longer caches an answer whose price is still being confirmed; until now the next caller got it back without the price for 60 s. One condition, deployed the same day; the Worker lives outside this repo.
-- MCP 1.3.0 is on npm: installed from the registry, 20 of 20 checks in a burst answered. The very first check after a pause timed out and was not retried; 1.3.1 asks once more (`mcp/CHANGELOG.md`).
+- MCP 1.3.0 is on npm: installed from the registry, 20 of 20 checks in a burst answered. The very first check after a pause timed out and was not retried; 1.3.1 asks once more (`mcp/CHANGELOG.md`); it was published the same day.
 - `/mcp` went on showing v1.2.12 after 1.3.0 was published: the build got the previous release from npm's registry, or no answer, and either way showed the old number. The version on the site can no longer go back below the committed one.
 
 ## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)

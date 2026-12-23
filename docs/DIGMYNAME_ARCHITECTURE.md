@@ -176,7 +176,7 @@ Any number / count / claim (registrar count, TLD count, latency, signal names) c
 
 After any such change -> grep all surfaces, confirm zero mismatches. The npm package is installed by devs + shown in registries, so false claims there spread wider than the site.
 
-Canon (verified 2026-09-11): 6 registrars, 3 signals, 53 tracked TLDs ("50+"), 60 s API edge cache, first answer under 0.5 s at p95 (cold visitor, US+EU benchmark), API first-time check about half a second / p95 under 0.9 s, cache hit ~0.1 s, npm domain-check-skills-mcp v1.3.0 (2026-12-23).
+Canon (verified 2026-09-11): 6 registrars, 3 signals, 53 tracked TLDs ("50+"), 60 s API edge cache, first answer under 0.5 s at p95 (cold visitor, US+EU benchmark), API first-time check about half a second / p95 under 0.9 s, cache hit ~0.1 s, npm domain-check-skills-mcp v1.3.1 (2026-12-23).
 
 ## 8. Deploy & verification workflow
 
@@ -192,7 +192,7 @@ Canon (verified 2026-09-11): 6 registrars, 3 signals, 53 tracked TLDs ("50+"), 6
 
 ## 9. MCP distribution status
 
-- **npm serves 1.3.0 since 2026-12-23; 1.3.1 (one more attempt after a timeout) is in `mcp/`, not published yet.** The edge rule in front of `api.digmyname.com` refuses the 11th request in 10 seconds (429, `Retry-After: 10`), so the client starts at most 8 per 10 seconds and waits out a refusal once (`mcp/src/client.ts`).
+- **npm serves 1.3.1 since 2026-12-23 (one more attempt after a timeout).** The edge rule in front of `api.digmyname.com` refuses the 11th request in 10 seconds (429, `Retry-After: 10`), so the client starts at most 8 per 10 seconds and waits out a refusal once (`mcp/src/client.ts`).
 - The Claude Skill (`skill/`) and the Custom GPT files (`gpt/`) live in this repository since 2026-12-23. The older copies in the `domain-check-skills` repository call routes that no longer exist. `agent-files.test.ts` ties both to the API's routes and fields.
 - The hosted server for claude.ai and ChatGPT is built and tested, not deployed (2026-12-23, §16).
 
