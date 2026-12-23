@@ -19,6 +19,7 @@ import {
   formatUpdated,
   isStale,
   newestUpdate,
+  pricingLede,
   splitByComparison,
   summarize,
 } from "@/lib/pricing";
@@ -126,7 +127,7 @@ const Pricing = () => {
           }
           lede={
             allSummaries.length
-              ? `Registration, renewal and transfer prices from ${registrars.length} registrars: ${totals.compared.length} extensions compared side by side, ${totals.single.length} tracked at a single registrar so far — including the renewal traps everyone else hides.`
+              ? pricingLede(registrars.length, totals.compared.length, totals.single.length)
               : "Registration, renewal and transfer prices compared across registrars — including the renewal traps everyone else hides."
           }
         >
@@ -160,7 +161,7 @@ const Pricing = () => {
             {/* Summary table — one row per TLD, cheapest registrar for each action */}
             <Section
               title="Cheapest per extension"
-              lede="One row per TLD — the cheapest registrar we found for each action. Each column can be a different registrar. Open an extension for every registrar's price and the date it was verified. Extensions tracked at only one registrar are listed separately: one price is not a comparison."
+              lede={`One row per TLD — the cheapest registrar we found for each action. Each column can be a different registrar. Open an extension for every registrar's price and the date it was verified.${totals.single.length > 0 ? " Extensions tracked at only one registrar are listed separately: one price is not a comparison." : ""}`}
               aside={pricesAreStale ? `Prices last verified ${formatAbsolute(lastUpdated)}` : `Prices updated ${formatUpdated(lastUpdated)}`}
             >
               {summaryRows.length === 0 ? (

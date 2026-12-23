@@ -143,3 +143,10 @@ export const formatAbsolute = (iso: string | undefined) => {
 /** Newest `updated_at` in a list. */
 export const newestUpdate = (list: RegistrarPrice[]): string | undefined =>
   list.length ? list.reduce((a, b) => (a.updated_at > b.updated_at ? a : b)).updated_at : undefined;
+
+/** The sentence under the /pricing headline. The single-registrar count is
+ *  mentioned only while there is one: "0 tracked at a single registrar" says nothing. */
+export function pricingLede(registrars: number, compared: number, single: number): string {
+  const lone = single > 0 ? `, ${single} tracked at a single registrar so far` : "";
+  return `Registration, renewal and transfer prices from ${registrars} registrars: ${compared} extensions compared side by side${lone} — including the renewal traps everyone else hides.`;
+}
