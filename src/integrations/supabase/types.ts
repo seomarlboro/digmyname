@@ -24,6 +24,7 @@ export type Database = {
           requests: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           blocked?: number
           caller: string
@@ -50,6 +51,7 @@ export type Database = {
           last_run_at: string
           rows_affected: number | null
         }
+        ComputedFields: never
         Insert: {
           job_name: string
           last_run_at: string
@@ -72,6 +74,7 @@ export type Database = {
           id: string
           rdap_data: Json | null
         }
+        ComputedFields: never
         Insert: {
           available: boolean
           checked_via?: string
@@ -99,6 +102,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           domain: string
@@ -124,6 +128,7 @@ export type Database = {
           premium: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           blocked?: number
           brand?: number
@@ -155,6 +160,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -190,6 +196,7 @@ export type Database = {
           verified_at: string | null
           whois_privacy: boolean | null
         }
+        ComputedFields: never
         Insert: {
           affiliate_url?: string | null
           created_at?: string
@@ -251,6 +258,7 @@ export type Database = {
           tld_count: number | null
           tld_typed: boolean | null
         }
+        ComputedFields: never
         Insert: {
           cheapest?: boolean | null
           created_at?: string
@@ -314,6 +322,7 @@ export type Database = {
           source: string | null
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string

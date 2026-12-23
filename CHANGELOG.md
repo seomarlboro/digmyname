@@ -60,8 +60,10 @@ All notable changes to DigMyName.
 ### Tests
 - 314 frontend, 201 edge. New: `mcp-server`, `agent-files`, `verdict-lab`, `stale-chunk`, `visual-effects`. `whois_test.ts` passed but exited with code 1, because the WHOIS timer was detached from the event loop; it no longer is.
 
-### Not verified yet
-- The Firecrawl v2 call has not run live: its key exists only in the edge environment. Do a dry run after the deploy.
+### Deployed and verified live, 2026-12-23
+- The four edge functions, then a price run: 315 prices from all six registrars (Cloudflare 51, GoDaddy 53, Namecheap 53, OVHcloud 52, Porkbun 53, Spaceship 53) in 42 s, no scraper errors. Firecrawl v2 works. The site was built after that run, so `/tld/<tld>` carries the new prices.
+- `/pricing` no longer says "0 tracked at a single registrar": every extension now has at least two, and the sentence appears only when there is something to count (`pricingLede`, `pricing.test.ts`).
+- Still open: the edge cache keeps an answer without a price for 60 s (the Worker lives outside this repo), and MCP 1.3.0 awaits `npm publish`.
 
 ## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)
 

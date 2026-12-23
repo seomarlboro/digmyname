@@ -6,6 +6,7 @@ import {
   cheapestTransfer,
   formatUpdated,
   isStale,
+  pricingLede,
   splitByComparison,
   summarize,
   threeYearCost,
@@ -84,5 +85,13 @@ describe("WHOIS privacy column", () => {
   it("speaks for the registrar the row names, not for any registrar that has it", () => {
     const rows = [price("io", "Cheap", 10, 20, null, { whois_privacy: false }), price("io", "Dear", 30, 30)];
     expect(cheapestRegister(rows)).toMatchObject({ registrar: "Cheap", whoisPrivacy: false });
+  });
+});
+
+describe("pricingLede", () => {
+  it("counts single-registrar extensions only while there are some", () => {
+    expect(pricingLede(6, 54, 0)).toContain("54 extensions compared side by side — including");
+    expect(pricingLede(6, 54, 0)).not.toContain("single registrar");
+    expect(pricingLede(6, 50, 4)).toContain("side by side, 4 tracked at a single registrar so far");
   });
 });
