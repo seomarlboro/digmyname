@@ -705,7 +705,9 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
   };
 
   const searchBar = (
-    <div className="flex w-full min-w-0 flex-1 items-center gap-0.5 rounded-[100px] border border-black/[0.08] bg-black/[0.04] focus-within:border-mint/60 dark:focus-within:border-mint/50 h-[60px] sm:h-20 pl-4 pr-4 sm:pl-5 sm:pr-6 [backdrop-filter:blur(64px)] dark:border-white/10 dark:bg-white/[0.05]">
+    <div className="relative flex w-full min-w-0 flex-1 items-center gap-0.5 rounded-[100px] border border-black/[0.08] bg-black/[0.04] focus-within:border-mint/60 dark:focus-within:border-mint/50 h-[60px] sm:h-20 pl-4 pr-4 sm:pl-5 sm:pr-6 [backdrop-filter:blur(24px)] dark:border-white/10 dark:bg-white/[0.05]">
+      {/* A light runs round the field for exactly as long as names are being checked. */}
+      <span className="search-ring" data-active={hasQuery && (stopwatch === "running" || stillChecking)} aria-hidden="true" />
       <div className="hidden md:flex h-14 w-14 shrink-0 items-center justify-center rounded-xl">
         <Search className="h-7 w-7 text-mint" />
       </div>
@@ -861,7 +863,8 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             {availableCount > 0 && (
               <div className="mb-4 flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-available" />
-                <h2 className="text-lg font-bold text-foreground flex-1">Available Domains</h2>
+                <h2 className="text-lg font-bold text-foreground">Available Domains</h2>
+                <span className="flex-1 text-sm tabular-nums text-muted-foreground">{availableCount}</span>
                 <div className="flex items-center rounded-xl border border-border p-0.5">
                   <button
                     onClick={() => setViewMode("cards")}

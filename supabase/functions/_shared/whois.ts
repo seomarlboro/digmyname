@@ -114,7 +114,6 @@ export async function whoisQuery(domain: string, server: string, timeoutMs = 250
     giveUp(new Error("whois timeout"));
     try { conn?.close(); } catch { /* already closed */ }
   }, timeoutMs);
-  (globalThis as { Deno?: { unrefTimer?: (n: number) => void } }).Deno?.unrefTimer?.(timer as unknown as number);
 
   try {
     // The clock covers connecting too: a filtered port neither accepts nor

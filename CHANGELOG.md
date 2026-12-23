@@ -2,6 +2,40 @@
 
 All notable changes to DigMyName.
 
+## 2026-12-23 — Wrong registrar prices, search logic, first-load weight, visual refresh (edge + frontend)
+
+### Fixed: prices
+- **`.com`, `.net`, `.org`, `.co` and `.me` could carry another zone's price.** The page parsers read `.co.uk` as `.co`, `.org.uk` as `.org` and `.com.*` as `.com`, and the last row won. Extensions are now matched exactly.
+- `2,060.25` was read as 2; a missing Porkbun renewal was filled in from the first-year price; `.ai`, sold for two years at least, had the two-year total stored as a yearly price; promo codes never expired; OVHcloud had been silent since its page layout changed (new parser, fixtures from the real pages).
+- The table heals only when `fetch-registrar-prices` is deployed **and run**: the weekly job writes the wrong rows again until then.
+- A promotional first year is labelled "first year", not "/year"; `.ai` says "2-year minimum". On `/pricing` a transfer is a one-off, the privacy column speaks for the registrar it names, and prices older than 60 days are hidden as everywhere else.
+
+### Fixed: availability
+- A subdomain (`blog.example.com`) or an `ab--cd` label is no longer offered as a name for sale. One validator (`_shared/domain-name.ts`) serves every function.
+- In zones that answer every query (`.ws`, `.ph`, `.vg`, …) DNS proves a registration only through the name's own NS record.
+- A registrar's default nameservers no longer read as a marketplace listing.
+- The API returns a confirmed premium price instead of `null`. A stored promotion no longer makes a standard price look premium.
+- The WHOIS timeout covers connecting. The daily quota is charged for the names actually checked.
+
+### Fixed: search page
+- Price and renewal filters judge the figure the card shows. Pasted addresses, `www`, subdomains and accents are understood, and the page says what it cannot check.
+- "Taken" and "Couldn't verify" open short with "Show all"; the counters say "checked". The list stays on screen between keystrokes, and names answered from the session cache are not asked about again.
+
+### Changed: weight
+- **JavaScript needed for the first screen: 192 → 117 kB gzip.** The auth client, dialogs, the mobile menu and toasts load when they are needed; the site reads prices and calls functions with plain `fetch` (`src/lib/backend.ts`). `first-load.test.ts` fails if the auth client gets back into the first load.
+
+### Changed: visuals
+- Navigation is one glass rail with a raised pill for the current page. A light runs round the search field for exactly as long as names are being checked. A bar under the counters shows the available / unverified / taken split.
+- Cards light up at the edge under the cursor; available names carry a hint of mint; the hero has a dot lamp that follows the cursor; info pages have an aurora header and sections that rise on scroll; the theme switches in a circle from its button.
+- The hard line between hero and results is gone, meteors are visible on the light theme, and three-column stats no longer touch their border on tablets.
+- Effects move transforms and opacity, add one pointer listener for the page (none on touch screens), and are off under "reduce motion".
+
+### Tests
+- 281 frontend, 194 edge. New: `visual-effects.test.ts` also pins the pre-hydration shell's navigation and search field to React's classes. `whois_test.ts` passed but exited with code 1, because the WHOIS timer was detached from the event loop; it no longer is.
+
+### Known, not changed
+- **The Identity Digital registry is refusing our server** (429; observed 2026-12-23 for every name asked, over several minutes), so in test searches 7–20 of 51 extensions ended as "Couldn't verify". The visitor's own browser does get an answer from that registry, but the rule that the edge verdict overwrites the browser's replaces it. Changing that rule is the owner's decision.
+
 ## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)
 
 ### Fixed

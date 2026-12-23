@@ -58,6 +58,7 @@ const HeroBackground = () => {
       // Normalize cursor to [-1, 1] from viewport center
       targetX = (e.clientX / window.innerWidth) * 2 - 1;
       targetY = (e.clientY / window.innerHeight) * 2 - 1;
+      el.dataset.lit = "true";
       kick();
     };
 
@@ -136,6 +137,8 @@ const HeroBackground = () => {
 
       {/* Dot grid */}
       <div className="hero-grid" />
+      {/* The same dots in mint, seen only through a soft circle that follows the cursor */}
+      <div className="hero-lamp"><div className="hero-lamp-dots" /></div>
 
       {/* Vignette */}
       <div className="hero-vignette" />

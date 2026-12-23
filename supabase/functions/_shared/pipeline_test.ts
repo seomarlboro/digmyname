@@ -1063,7 +1063,8 @@ Deno.test({ name: "refusal: once a registrar has refused a name, the next reques
 // Found by the first live run against the registrar, 2026-11-21: its answer for
 // `online.store` was `"price":"6,823.39"`, `Number("6,823.39")` is NaN, and the
 // quote came back premium with no figure. Bodies below are the registrar's own.
-Deno.test("registrarMoney: '6,823.39' is 6823.39 — and junk is nothing", () => {
+// Sanitizers off: an earlier test's background timer may fire while this one runs.
+Deno.test({ name: "registrarMoney: '6,823.39' is 6823.39 — and junk is nothing", sanitizeOps: false, sanitizeResources: false, fn: () => {
   assertEquals(registrarMoney("6,823.39"), 6823.39);
   assertEquals(registrarMoney("27,291.98"), 27291.98);
   assertEquals(registrarMoney("1,234,567.00"), 1234567);
@@ -1073,7 +1074,7 @@ Deno.test("registrarMoney: '6,823.39' is 6823.39 — and junk is nothing", () =>
   for (const junk of [null, undefined, "", "n/a", "-5", {}, "12abc"]) assertEquals(registrarMoney(junk), undefined, String(junk));
   assertEquals(porkbunRenewalPrice({ type: "renewal", price: "27,291.98", regularPrice: "27,291.98" }), 27291.98);
   assertEquals(porkbunRenewalPrice("10,917.11"), 10917.11);
-});
+} });
 
 Deno.test({ name: "registrar: a premium quote of $1,000 or more keeps its figure — bulk and single answers as the registrar writes them", sanitizeOps: false, sanitizeResources: false, fn: () => withRegistrarKeys(async () => {
   const realFetch = globalThis.fetch;

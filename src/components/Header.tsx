@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import AuthDialog from "@/components/LazyAuthDialog";
 import { isActive, navItems } from "@/lib/navItems";
+import { revealTheme } from "@/lib/themeReveal";
 
 // The drawer brings the dialog primitives; it loads on the first press of the menu button.
 const loadMobileNav = () => import("@/components/MobileNav");
@@ -56,7 +57,7 @@ const Header = () => {
             <span className="logo-text text-foreground">DigMyName</span>
           </Link>
 
-          <nav className="hidden items-center gap-6 md:flex" aria-label="Primary">
+          <nav className="nav-rail hidden md:flex" aria-label="Primary">
             {navItems.map((item) => {
               const active = isActive(item, pathname);
               return (
@@ -64,9 +65,7 @@ const Header = () => {
                   key={item.to}
                   to={item.to}
                   aria-current={active ? "page" : undefined}
-                  className={`text-base font-medium transition-colors hover:text-foreground ${
-                    active ? "text-foreground underline decoration-mint/70 decoration-2 underline-offset-8" : "text-muted-foreground"
-                  }`}
+                  className="nav-link"
                 >
                   {item.label}
                 </Link>
@@ -92,7 +91,7 @@ const Header = () => {
               variant="ghost"
               size="icon"
               className="text-muted-foreground"
-              onClick={() => setTheme(nextTheme)}
+              onClick={(e) => revealTheme(e.currentTarget, () => setTheme(nextTheme))}
               aria-label={`Switch to ${nextTheme} theme`}
               title={`Switch to ${nextTheme} theme`}
             >
@@ -121,7 +120,7 @@ const Header = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                className="gap-1.5 text-muted-foreground"
+                className="gap-1.5 px-3 text-muted-foreground sm:px-4"
                 onClick={() => setAuthOpen(true)}
                 aria-label="Sign in"
               >

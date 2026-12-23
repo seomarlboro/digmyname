@@ -33,8 +33,8 @@ const Meteors = ({ number = 20, className, angle = 215 }: MeteorsProps) => {
           key={i}
           style={style}
           className={cn(
-            "pointer-events-none absolute size-0.5 rotate-[215deg] animate-meteor rounded-full bg-white shadow-[0_0_0_1px_#ffffff10]",
-            "before:absolute before:top-1/2 before:h-px before:w-[60px] before:-translate-y-1/2 before:transform before:bg-gradient-to-r before:from-white before:to-transparent before:content-['']",
+            "pointer-events-none absolute size-0.5 rotate-[215deg] animate-meteor rounded-full bg-violet dark:bg-white shadow-[0_0_0_1px_#ffffff10]",
+            "before:absolute before:top-1/2 before:h-px before:w-[60px] before:-translate-y-1/2 before:transform before:bg-gradient-to-r before:from-violet dark:before:from-white before:to-transparent before:content-['']",
             className,
           )}
         />

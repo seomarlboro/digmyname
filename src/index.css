@@ -256,10 +256,188 @@
     opacity: 0.9;
     transform: translateY(-1px);
   }
+  /* A glint crosses the button once per hover. */
+  .btn-gradient {
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-gradient::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 35%, hsl(0 0% 100% / 0.45) 50%, transparent 65%);
+    transform: translateX(-110%);
+    pointer-events: none;
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .btn-gradient:hover::after {
+      transform: translateX(110%);
+      transition: transform 0.6s ease;
+    }
+  }
 
   .card-hover {
+    position: relative;
     background-color: hsl(var(--card));
     transition: box-shadow 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+  }
+  /* The edge lights up where the cursor is (--px/--py from lib/pointerGlow.ts). */
+  .card-hover::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(260px circle at var(--px, 50%) var(--py, 0px), hsl(var(--aurora-mint)), hsl(var(--aurora-violet) / 0.7) 45%, transparent 75%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+            mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+  }
+  @media (hover: hover) {
+    .card-hover:hover::before { opacity: 1; }
+  }
+  /* An available name carries a breath of mint on its leading edge. */
+  .card-available {
+    background-image: linear-gradient(90deg, hsl(var(--aurora-mint) / 0.07), transparent 38%);
+  }
+
+  /* A card taking its verdict: text is readable from the first frame, only the move is animated. */
+  .verdict-in { animation: verdict-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  @keyframes verdict-in {
+    from { opacity: 0.55; transform: translateY(8px); }
+  }
+  .results-meter-part {
+    height: 100%;
+    transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Light running round the search field while names are being checked. Only a
+     transform moves, so the results below never repaint because of it. */
+  .search-ring {
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 2px;
+    overflow: hidden;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+            mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+  }
+  .search-ring::before {
+    content: "";
+    position: absolute;
+    left: -5%;
+    top: 50%;
+    width: 110%;
+    aspect-ratio: 1;
+    margin-top: -55%;
+    background: conic-gradient(transparent 0 50%, hsl(var(--aurora-mint)) 75%, hsl(var(--aurora-violet)) 92%, transparent);
+    animation: search-ring 1.4s linear infinite paused;
+  }
+  .search-ring[data-active="true"] { opacity: 1; }
+  .search-ring[data-active="true"]::before { animation-play-state: running; }
+  @keyframes search-ring { to { transform: rotate(360deg); } }
+
+  /* Header navigation: one glass rail; the current page is a raised pill. */
+  .nav-rail {
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.25rem;
+    border-radius: 9999px;
+    border: 1px solid hsl(var(--foreground) / 0.08);
+    background-color: hsl(var(--foreground) / 0.03);
+  }
+  .nav-link {
+    border-radius: 9999px;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    color: hsl(var(--muted-foreground));
+    transition: color 0.2s ease, background-color 0.2s ease;
+  }
+  @media (min-width: 1024px) {
+    .nav-link { padding: 0.375rem 0.875rem; font-size: 0.9375rem; }
+  }
+  .nav-link:hover {
+    color: hsl(var(--foreground));
+    background-color: hsl(var(--foreground) / 0.05);
+  }
+  .nav-link[aria-current="page"] {
+    color: hsl(var(--foreground));
+    background-color: hsl(var(--card));
+    box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 0.08), inset 0 -1px 0 0 hsl(var(--aurora-mint) / 0.9), 0 1px 3px hsl(0 0% 0% / 0.08);
+  }
+  .dark .nav-link[aria-current="page"] { background-color: hsl(var(--foreground) / 0.09); }
+
+  /* Info pages: a still aurora and a dot grid behind the title. Gradients only — no blur filter to composite. */
+  .page-header { position: relative; }
+  .page-aurora {
+    position: absolute;
+    z-index: -1;
+    top: -8rem;
+    left: 50%;
+    width: 100vw;
+    height: 40rem;
+    transform: translateX(-50%);
+    pointer-events: none;
+    background:
+      radial-gradient(48rem 24rem at 18% 0%, hsl(var(--aurora-mint) / 0.16), transparent 70%),
+      radial-gradient(44rem 26rem at 82% 8%, hsl(var(--aurora-violet) / 0.16), transparent 70%);
+  }
+  .page-aurora::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(hsl(var(--foreground) / 0.13) 1px, transparent 1px);
+    background-size: 28px 28px;
+    -webkit-mask-image: linear-gradient(180deg, #000, transparent 75%);
+            mask-image: linear-gradient(180deg, #000, transparent 75%);
+  }
+  .page-header h1,
+  .page-header .page-lede,
+  .page-header .eyebrow { animation: page-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .page-header h1 { animation-delay: 0.04s; }
+  .page-header .page-lede { animation-delay: 0.09s; }
+  /* Readable from the first frame: the title is the page's largest paint. */
+  @keyframes page-rise {
+    from { opacity: 0.4; transform: translateY(14px); }
+  }
+
+  /* Luminous hairline along the top edge of a panel. */
+  .top-hairline { position: relative; }
+  .top-hairline::after {
+    content: "";
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    top: 0;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, hsl(var(--aurora-mint) / 0.7), hsl(var(--aurora-violet) / 0.7), transparent);
+  }
+
+  /* Sections rise as they scroll in — driven by the scroll itself, no script.
+     Browsers without scroll timelines simply show them. */
+  @media screen and (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .scroll-reveal {
+        animation: scroll-reveal linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 30%;
+      }
+    }
+  }
+  @keyframes scroll-reveal {
+    from { opacity: 0.15; transform: translateY(36px); }
+    to   { opacity: 1; transform: none; }
   }
 
   .card-hover:hover {
@@ -282,8 +460,9 @@
   .results-shell::before {
     content: "";
     position: absolute;
-    inset: -2rem -50vw -10rem -50vw;
-    background-color: hsl(var(--background));
+    inset: -4.5rem -50vw -10rem -50vw;
+    /* Solid under the rows; the top edge melts into the hero instead of cutting it. */
+    background: linear-gradient(180deg, transparent, hsl(var(--background)) 5.5rem);
     z-index: -1;
   }
 
@@ -729,6 +908,32 @@
     opacity: 0.35;
   }
 
+  /* Cursor lamp: a masked window slides with the cursor while the dots inside
+     slide back by the same amount, so they stay on the grid. Transforms only. */
+  .hero-lamp {
+    --lamp: 34rem;
+    --lx: calc((var(--mx, 0) + 1) * 50vw - var(--lamp) / 2);
+    --ly: calc((var(--my, 0) + 1) * 50vh - var(--lamp) / 2);
+    position: absolute;
+    left: 0; top: 0;
+    width: var(--lamp); height: var(--lamp);
+    overflow: hidden;
+    transform: translate3d(var(--lx), var(--ly), 0);
+    -webkit-mask-image: radial-gradient(circle, #000 10%, transparent 68%);
+            mask-image: radial-gradient(circle, #000 10%, transparent 68%);
+    opacity: 0;
+    transition: opacity 0.6s ease;
+  }
+  .hero-bg[data-lit="true"] .hero-lamp { opacity: 0.75; }
+  .hero-lamp-dots {
+    position: absolute;
+    left: 0; top: 0;
+    width: 100vw; height: calc(100vh + 2rem);
+    transform: translate3d(calc(var(--lx) * -1), calc(var(--ly) * -1), 0);
+    background-image: radial-gradient(hsl(var(--aurora-mint)) 1.3px, transparent 1.6px);
+    background-size: 36px 36px;
+  }
+
   .hero-vignette {
     position: absolute; inset: 0;
     background: radial-gradient(ellipse at center, transparent 30%, hsl(var(--background) / 0.85) 100%);
@@ -770,7 +975,9 @@
   .hero-blob, .hero-tld { animation: none !important; }
   /* Decorative only: hidden rather than frozen mid-flight (spotlight starts at opacity 0). */
   .animate-meteor, .animate-spotlight { display: none !important; }
-  .card-hover, .btn-gradient { transition: none !important; }
+  .card-hover, .btn-gradient, .results-meter-part { transition: none !important; }
+  .verdict-in, .page-header h1, .page-header .page-lede, .page-header .eyebrow { animation: none !important; }
+  .search-ring::before { animation: none; background: linear-gradient(90deg, hsl(var(--aurora-mint)), hsl(var(--aurora-violet))); }
   .card-hover:hover, .btn-gradient:hover { transform: none !important; }
 }
 
@@ -803,3 +1010,10 @@
   .benchmark-bar-grow { animation: none; }
 }
 
+
+/* Theme switch (lib/themeReveal.ts): only the circle moves, the default cross-fade is off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}

@@ -21,7 +21,7 @@ export const PageMain = ({
 }) => (
   <main
     className={cn(
-      "content-wrap pb-20 pt-6 sm:pb-24 sm:pt-10",
+      "content-wrap relative isolate pb-20 pt-6 sm:pb-24 sm:pt-10",
       className,
     )}
   >
@@ -48,7 +48,8 @@ export const PageHeader = ({
   align?: "left" | "center";
   plain?: boolean;
 }) => (
-  <section className="mb-10 py-2 sm:mb-14">
+  <section className="page-header mb-10 py-2 sm:mb-14">
+    <div className="page-aurora" aria-hidden="true" />
     <div
       className={cn(
         "relative",
@@ -91,7 +92,7 @@ export const Section = ({
   className?: string;
   align?: "center";
 }) => (
-  <section className={cn("mt-16 sm:mt-24", className)}>
+  <section className={cn("scroll-reveal mt-16 sm:mt-24", className)}>
     {title && (
       <div
         className={cn(
@@ -180,7 +181,7 @@ export const StatGrid = ({
 }) => (
   <div
     className={cn(
-      "surface-card mint-glow-sm mt-8 grid overflow-hidden sm:mt-10",
+      "surface-card top-hairline mint-glow-sm mt-8 grid overflow-hidden sm:mt-10",
       cols === 2
         ? "grid-cols-1 sm:grid-cols-2"
         : cols === 3
@@ -205,11 +206,11 @@ export const Stat = ({
   accent?: "mint" | "violet" | "warning";
   icon?: (props: { className?: string }) => ReactNode;
 }) => (
-  <div className="flex min-w-0 items-center gap-4 border-b border-border/40 px-5 py-5 transition-colors last:border-b-0 hover:bg-muted/10 sm:gap-5 sm:border-b-0 sm:border-r sm:border-border/40 sm:px-7 sm:py-8 sm:last:border-r-0 lg:px-10 lg:py-10">
+  <div className="flex min-w-0 items-center gap-4 border-b border-border/40 px-5 py-5 transition-colors last:border-b-0 hover:bg-muted/10 sm:border-b-0 sm:border-r sm:border-border/40 sm:px-5 sm:py-8 sm:last:border-r-0 lg:gap-5 lg:px-10 lg:py-10">
     {Icon && (
       <Icon
         className={cn(
-          "h-12 w-12 shrink-0 sm:h-[56px] sm:w-[56px]",
+          "h-12 w-12 shrink-0 sm:h-10 sm:w-10 lg:h-[56px] lg:w-[56px]",
           accent === "mint"
             ? "text-mint"
             : accent === "violet"
@@ -287,8 +288,8 @@ export const FeatureCard = ({
 }) => (
   <As
     className={cn(
-      "group relative flex items-start gap-5 overflow-hidden p-5 transition-colors sm:p-6",
-      "surface-card card-hover hover:border-primary/40",
+      "group relative flex items-start gap-5 p-5 transition-colors sm:p-6",
+      "surface-card card-hover ",
       className,
     )}
     {...rest}
