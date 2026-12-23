@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   applyBrowserVerdict,
+  applyDirectVerdict,
   BROWSER_RDAP,
   browserLaneEligible,
   checkInBrowser,
   mayShowAvailable,
   REGISTRY_ORIGINS,
+  registryRefusedEdge,
   tldOf,
   warmRegistries,
 } from "@/lib/browserLane";
@@ -175,6 +177,25 @@ describe("browser lane: merging into rows", () => {
     expect(applyBrowserVerdict(r, { domain: "acmeforge.com", state: "unknown", checkedVia: "none" })).toBe(r);
     const settled = row("acmeforge.com", { checking: false, available: true });
     expect(applyBrowserVerdict(settled, { domain: "acmeforge.com", state: "taken", checkedVia: "dns" })).toBe(settled);
+  });
+
+  it("stands in for the edge only where the registry refused the edge", () => {
+    const refused = { available: false, uncertain: true, uncertainReason: "registry_throttled" as const };
+    expect(registryRefusedEdge("acmeforge.agency", refused)).toBe(true);
+    // Not a registry the browser can reach, a brand label, or an edge that did get answers.
+    expect(registryRefusedEdge("acmeforge.shop", refused)).toBe(false);
+    expect(registryRefusedEdge("google.agency", refused)).toBe(false);
+    expect(registryRefusedEdge("acmeforge.agency", { available: false, uncertain: true })).toBe(false);
+    expect(registryRefusedEdge("acmeforge.agency", { available: true })).toBe(false);
+  });
+
+  it("a stand-in verdict carries no price on an extension with a premium list, and unknown changes nothing", () => {
+    const r = row("acmeforge.agency", { checking: false, provisional: true, available: true });
+    expect(applyDirectVerdict(r, { domain: r.domain, state: "available", checkedVia: "rdap" })).toMatchObject({
+      available: true, checking: false, uncertain: false, provisional: false, priceUnverified: true, pricePending: false,
+    });
+    expect(applyDirectVerdict(r, { domain: r.domain, state: "taken", checkedVia: "rdap" })).toMatchObject({ available: false, uncertain: false, priceUnverified: false });
+    expect(applyDirectVerdict(r, { domain: r.domain, state: "unknown", checkedVia: "none" })).toBe(r);
   });
 
   it("warmRegistries adds one preconnect per registry origin, at most once per 8 s", () => {

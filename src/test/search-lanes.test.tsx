@@ -222,6 +222,42 @@ describe("DomainSearch lanes", () => {
     expect(invoke.mock.calls.length).toBeGreaterThan(0); // the server lane was still asked, as the authority
   });
 
+  it("when the registry refuses the edge, the answer it gave the visitor stands; without one the card stays honest", async () => {
+    invoke.mockImplementation(async (...args: unknown[]) => {
+      const { domains } = (args[1] as { body: { domains: string[] } }).body;
+      return { data: { results: domains.map((domain) => ({ domain, available: false, uncertain: true, uncertainReason: "registry_throttled" })) }, error: null };
+    });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/domain/acmeforge.studio")) return new Response("", { status: 404 });
+      if (url.includes("/domain/acmeforge.media")) return new Response("{}", { status: 200 });
+      if (url.includes("dns-query") || url.includes("dns.google")) return new Response(JSON.stringify({ Status: 3, Answer: [] }), { status: 200 });
+      if (isRegistry(url)) return new Response("", { status: 500 });
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    });
+    const { default: DomainSearch } = await import("@/components/DomainSearch");
+    const { DEFAULT_FILTERS } = await import("@/lib/resultFilters");
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DomainSearch selectedTlds={new Set()} filters={DEFAULT_FILTERS} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = container.querySelector('input[aria-label="Search domain name"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(input, "acmeforge");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    for (let i = 0; i < 8; i++) await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const card = (name: string) => [...container.querySelectorAll("h3")].find((h) => h.textContent === name)?.closest(".card-hover");
+    expect(card("acmeforge.studio")!.textContent).toContain("Check price");
+    expect(card("acmeforge.studio")!.textContent).not.toContain("Couldn't verify");
+    expect(card("acmeforge.com")!.textContent).toContain("this registry limits our checks");
+    expect(card("acmeforge.media")?.textContent ?? "").not.toContain("Couldn't verify");
+  });
+
   it("a registry answer the browser cannot trust leaves the card checking and the clock running", async () => {
     invoke.mockImplementation(() => new Promise(() => {}));
     // RDAP 404 for a premium-suspect label: the browser may not call it available.

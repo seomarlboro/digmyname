@@ -5,12 +5,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useFavorites } from "@/hooks/useFavorites";
 import AuthDialog from "@/components/LazyAuthDialog";
 import LiveStopwatch from "@/components/LiveStopwatch";
-import ResultsMeter from "@/components/ResultsMeter";
 import { Button } from "@/components/ui/button";
 import { deriveCardFacts } from "@/lib/cardFacts";
 import { matchesFilters, type ResultFilters } from "@/lib/resultFilters";
 import { earlyHeadline, isPremiumSuspectSld, quoteChunks, sldOf } from "@/lib/searchLanes";
-import { applyBrowserVerdict, browserLaneEligible, checkInBrowser, warmRegistries, type BrowserVerdict } from "@/lib/browserLane";
+import { applyBrowserVerdict, applyDirectVerdict, browserLaneEligible, checkInBrowser, registryRefusedEdge, warmRegistries, type BrowserVerdict } from "@/lib/browserLane";
 import { trackSiteEvent, type FirstAnswerLane } from "@/lib/siteEvents";
 import { CARD_ACTION_EVENT, cardClickProps, shownOffers, type CardActionKind } from "@/lib/cardClickEvent";
 
@@ -36,7 +35,7 @@ const StarsIcon = ({ className, active }: { className?: string; active?: boolean
 );
 import DomainCard from "@/components/DomainCard";
 
-import { generateDomainList, parseQuery, checkDomainsAvailability, checkDomainsFast, applyFastVerdict, applyVerdict, TLD_RANK, VARIATION_PREFIXES, VARIATION_COUNT, type DomainResult, type AvailabilityResponse, type FastInfo, type ParsedQuery } from "@/lib/domainData";
+import { generateDomainList, parseQuery, checkDomainsAvailability, checkDomainsFast, applyFastVerdict, applyVerdict, TLD_RANK, VARIATION_PREFIXES, VARIATION_COUNT, type AvailabilityInfo, type DomainResult, type AvailabilityResponse, type FastInfo, type ParsedQuery } from "@/lib/domainData";
 
 /** The toggle used to be labelled "AI suggestions". There is no model behind it:
  *  it prepends a fixed list of words. The control now says which ones. */
@@ -70,11 +69,10 @@ const Count = ({ value, label, className }: { value: number; label: string; clas
   </span>
 );
 
-const SectionHeading = ({ icon, title, count }: { icon: ReactNode; title: string; count: number }) => (
+const SectionHeading = ({ icon, title }: { icon: ReactNode; title: string }) => (
   <div className="mb-4 mt-8 flex items-center gap-2">
     {icon}
     <h2 className="text-lg font-bold text-foreground">{title}</h2>
-    <span className="text-sm tabular-nums text-muted-foreground">{count}</span>
   </div>
 );
 
@@ -380,10 +378,17 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
           return next;
         });
       };
+      // One registry query per name and search: the fallback below reuses the lane's answer.
+      const asked = new Map<string, Promise<BrowserVerdict>>();
+      const askRegistry = (d: string) => {
+        const running = asked.get(d) ?? checkInBrowser(d, job.ctl.signal);
+        asked.set(d, running);
+        return running;
+      };
       const browserLane = (targets: string[]) => {
         for (const d of targets) {
           if (!checkingNow.has(d) || !browserLaneEligible(d)) continue;
-          void checkInBrowser(d, job.ctl.signal).then(applyBrowser).catch(() => {});
+          void askRegistry(d).then(applyBrowser).catch(() => {});
         }
       };
 
@@ -422,16 +427,38 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
       // yet. The price lane (step 5) asks for them in bulk.
       const waitingForQuote = new Set<string>();
 
+      // The registry refused the edge, not the visitor: the card keeps checking
+      // until the browser's own registry query answers. A verdict the edge
+      // already gave for the name in this search stays as it is.
+      const settleRefused = async (domain: string, info: AvailabilityInfo) => {
+        const v = await askRegistry(domain).catch((): BrowserVerdict => ({ domain, state: "unknown", checkedVia: "none" }));
+        if (job.cancelled) return;
+        setResults((prev) =>
+          prev.map((r) => {
+            if (r.domain !== domain) return r;
+            if (!r.checking && !r.provisional && !r.uncertain) return r.pricePending ? { ...r, pricePending: false } : r;
+            const direct = applyDirectVerdict(r, v);
+            return direct === r ? applyVerdict(r, info) : direct;
+          }),
+        );
+        markFirstAnswer(v.state === "unknown" ? "edge" : "browser");
+      };
+
       const applyBatch = (slice: string[], resp: AvailabilityResponse, fromPriceLane = false) => {
         if (job.cancelled) return;
         // The honest stopwatch stops on the first ANSWER. A batch that never
         // reached the backend (503 / network error) only turns rows into
         // "couldn't reach — Retry"; that is not an answer and must not stop it.
-        if (resp.results.size > 0) markFirstAnswer("edge");
+        // Nor is "the registry refused us" while the visitor's browser is asking it.
+        const refused = [...resp.results].filter(([domain, info]) => registryRefusedEdge(domain, info));
+        if (resp.results.size > refused.length) markFirstAnswer("edge");
+        for (const [domain, info] of refused) void settleRefused(domain, info);
+        const refusedSet = new Set(refused.map(([domain]) => domain));
         const sliceSet = new Set(slice);
         setResults((prev) =>
           prev.map((r) => {
             const info = resp.results.get(r.domain);
+            if (info && refusedSet.has(r.domain)) return r;
             if (info) {
               // The wave's answer starts the wait for a quote; the price lane's answer ends it.
               const updated = applyVerdict(r, info, { awaitingQuote: !fromPriceLane });
@@ -577,9 +604,11 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
     setResults((prev) => prev.map((r) => (r.domain === domain ? { ...r, checking: true, reachFailed: false } : r)));
     const { ok, results } = await checkDomainsAvailability([domain]);
     const info = results.get(domain);
+    const direct = info && registryRefusedEdge(domain, info) ? await checkInBrowser(domain).catch(() => null) : null;
     setResults((prev) =>
       prev.map((r) => {
         if (r.domain !== domain) return r;
+        if (direct && direct.state !== "unknown") return applyDirectVerdict(r, direct);
         if (!info) return { ...r, checking: false, provisional: false, uncertain: true, reachFailed: !ok };
         const updated = applyVerdict(r, info, { awaitingQuote: true });
         cacheResult(updated);
@@ -705,9 +734,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
   };
 
   const searchBar = (
-    <div className="relative flex w-full min-w-0 flex-1 items-center gap-0.5 rounded-[100px] border border-black/[0.08] bg-black/[0.04] focus-within:border-mint/60 dark:focus-within:border-mint/50 h-[60px] sm:h-20 pl-4 pr-4 sm:pl-5 sm:pr-6 [backdrop-filter:blur(24px)] dark:border-white/10 dark:bg-white/[0.05]">
-      {/* A light runs round the field for exactly as long as names are being checked. */}
-      <span className="search-ring" data-active={hasQuery && (stopwatch === "running" || stillChecking)} aria-hidden="true" />
+    <div className="flex w-full min-w-0 flex-1 items-center gap-0.5 rounded-[100px] border border-black/[0.08] bg-black/[0.04] focus-within:border-mint/60 dark:focus-within:border-mint/50 h-[60px] sm:h-20 pl-4 pr-4 sm:pl-5 sm:pr-6 [backdrop-filter:blur(64px)] dark:border-white/10 dark:bg-white/[0.05]">
       <div className="hidden md:flex h-14 w-14 shrink-0 items-center justify-center rounded-xl">
         <Search className="h-7 w-7 text-mint" />
       </div>
@@ -834,7 +861,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             )}
 
             {/* Stats */}
-            <div className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:gap-8 sm:text-base ${unsupportedTld || parsed.rewritten ? "mt-3" : "mt-8"}`}>
+            <div className={`mb-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:gap-8 sm:text-base ${unsupportedTld || parsed.rewritten ? "mt-3" : "mt-8"}`}>
               <Count value={settledResults.length} label="checked" className="text-foreground" />
               <Count value={availableCount} label="available" className="text-available" />
               <Count value={takenCount} label="taken" className="text-muted-foreground" />
@@ -843,7 +870,6 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
                 <LiveStopwatch startRef={typingStopRef} state={stopwatch} finalMs={firstAnswerMs} />
               )}
             </div>
-            <ResultsMeter available={availableCount} unverified={uncertainCount} taken={takenCount} total={results.length - hiddenByFilters} />
 
             {hiddenByFilters > 0 && (
               <p className="mb-4 text-center text-xs text-muted-foreground" role="status">
@@ -863,8 +889,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             {availableCount > 0 && (
               <div className="mb-4 flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-available" />
-                <h2 className="text-lg font-bold text-foreground">Available Domains</h2>
-                <span className="flex-1 text-sm tabular-nums text-muted-foreground">{availableCount}</span>
+                <h2 className="text-lg font-bold text-foreground flex-1">Available Domains</h2>
                 <div className="flex items-center rounded-xl border border-border p-0.5">
                   <button
                     onClick={() => setViewMode("cards")}
@@ -890,7 +915,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             {/* Checking */}
             {stillChecking && (
               <>
-                <SectionHeading icon={<Loader2 className="h-5 w-5 animate-spin text-primary" />} title="Checking…" count={checkingResults.length} />
+                <SectionHeading icon={<Loader2 className="h-5 w-5 animate-spin text-primary" />} title="Checking…" />
                 {renderCards(checkingResults.slice(0, CHECKING_SHOWN))}
               </>
             )}
@@ -898,7 +923,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             {/* Uncertain — couldn't verify */}
             {uncertainCount > 0 && (
               <>
-                <SectionHeading icon={<AlertCircle className="h-5 w-5 text-amber-500" />} title="Couldn't verify" count={uncertainCount} />
+                <SectionHeading icon={<AlertCircle className="h-5 w-5 text-amber-500" />} title="Couldn't verify" />
                 {renderCollapsible("uncertain", uncertainList)}
               </>
             )}
@@ -906,7 +931,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             {/* Taken */}
             {takenCount > 0 && (
               <>
-                <SectionHeading icon={<X className="h-5 w-5 text-taken" />} title="Taken Domains" count={takenCount} />
+                <SectionHeading icon={<X className="h-5 w-5 text-taken" />} title="Taken Domains" />
                 {renderCollapsible("taken", takenList)}
               </>
             )}

@@ -16,10 +16,14 @@
  *     body says the registry reserves the name (`interpretRdap404`);
  *   - anything else is `unknown` and changes nothing on screen.
  * A browser verdict is provisional: the authoritative wave overwrites it, it is
- * never cached, and a row that already has a verdict is never touched.
+ * never cached, and a row that already has a verdict is never touched. One
+ * exception (owner's decision, 2026-12-23): when the edge's only answer is that
+ * the registry refused OUR request (`registry_throttled`), it knows nothing
+ * about the name, so the answer the same registry gave the visitor stands
+ * (`applyDirectVerdict`). It is still never cached.
  */
-import type { DomainResult } from "./domainData";
-import { interpretRdap404, isLikelyBlocked } from "../../supabase/functions/_shared/availability-rules";
+import type { AvailabilityInfo, DomainResult } from "./domainData";
+import { hasRegistryPremiumTier, interpretRdap404, isLikelyBlocked } from "../../supabase/functions/_shared/availability-rules";
 import { isPremiumSuspectSld, sldOf } from "./searchLanes";
 
 /** Registry RDAP bases with CORS verified (2026-09-10), a subset of the edge's FAST_RDAP table. */
@@ -249,6 +253,32 @@ export async function checkInBrowser(domain: string, signal?: AbortSignal): Prom
 export function applyBrowserVerdict(row: DomainResult, v: BrowserVerdict): DomainResult {
   if (!row.checking || v.state === "unknown") return row;
   return { ...row, available: v.state === "available", uncertain: false, checking: false, provisional: true };
+}
+
+/** The edge could not ask the registry, and the visitor's browser can. */
+export function registryRefusedEdge(domain: string, info: AvailabilityInfo): boolean {
+  return info.uncertain === true && info.uncertainReason === "registry_throttled" && browserLaneEligible(domain);
+}
+
+/**
+ * The browser's answer as the final word, for a name the edge was refused on.
+ * Nobody has quoted the name, so on an extension with a premium list it carries
+ * no price ("Check price"). `unknown` returns the SAME row.
+ */
+export function applyDirectVerdict(row: DomainResult, v: BrowserVerdict): DomainResult {
+  if (v.state === "unknown") return row;
+  const available = v.state === "available";
+  return {
+    ...row,
+    available,
+    uncertain: false,
+    uncertainReason: undefined,
+    checking: false,
+    provisional: false,
+    reachFailed: false,
+    pricePending: false,
+    priceUnverified: available && hasRegistryPremiumTier(row.domain),
+  };
 }
 
 let lastWarmAt = 0;
