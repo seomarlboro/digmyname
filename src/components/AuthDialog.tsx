@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,9 @@ const AuthDialog = ({ open, onOpenChange }: AuthDialogProps) => {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const { connect } = useAuth();
+  // Whoever opens this dialog is about to have a session: start listening for it.
+  useEffect(connect, [connect]);
 
   const handleEmail = async (e: React.FormEvent) => {
     e.preventDefault();

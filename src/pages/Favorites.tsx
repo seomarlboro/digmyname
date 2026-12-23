@@ -6,7 +6,7 @@ import { useFavorites } from "@/hooks/useFavorites";
 import { Button } from "@/components/ui/button";
 
 const Favorites = () => {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { favorites, toggleFavorite } = useFavorites();
 
   return (
@@ -21,7 +21,7 @@ const Favorites = () => {
           <h1 className="page-title">Saved Domains</h1>
         </div>
 
-        {!user && (
+        {!user && !loading && (
           <p className="text-muted-foreground">Sign in to see your saved domains.</p>
         )}
 

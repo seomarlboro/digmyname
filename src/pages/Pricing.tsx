@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useRegistrarPrices } from "@/hooks/useRegistrarPrices";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
 import { Loader2, Shield, ShieldOff, Search, AlertTriangle } from "lucide-react";
@@ -23,7 +22,6 @@ import {
   newestUpdate,
   splitByComparison,
   summarize,
-  type RegistrarPrice,
 } from "@/lib/pricing";
 
 const NoMatches = ({ query }: { query: string }) => (
@@ -44,19 +42,7 @@ const Pricing = () => {
     if (tld) navigate(tldPath(tld), { replace: true });
   }, [location.hash, navigate]);
 
-  const { data: prices, isLoading } = useQuery({
-    queryKey: ["registrar-prices"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("registrar_prices")
-        .select("id,tld,registrar,reg_price,renew_price,transfer_price,icann_fee,promo_code,whois_privacy,affiliate_url,updated_at")
-        .eq("supported", true)
-        .order("tld")
-        .order("reg_price");
-      if (error) throw error;
-      return data as RegistrarPrice[];
-    },
-  });
+  const { data: prices, isLoading } = useRegistrarPrices();
 
   const lastUpdated = useMemo(() => (prices?.length ? newestUpdate(prices) : undefined), [prices]);
   const pricesAreStale = isStale(lastUpdated);
@@ -231,7 +217,7 @@ const Pricing = () => {
                     width: "1fr",
                     cell: (s) => {
                       const transfer = cheapestTransfer(s.prices);
-                      return transfer ? <PriceTag registrar={s.prices.length > 1 ? transfer.registrar : null} price={transfer.price} suffix="/yr" /> : <NaCell />;
+                      return transfer ? <PriceTag registrar={s.prices.length > 1 ? transfer.registrar : null} price={transfer.price} suffix="once" /> : <NaCell />;
                     },
                   },
                   {
@@ -247,7 +233,8 @@ const Pricing = () => {
                     header: "WHOIS Privacy",
                     width: "0.7fr",
                     cell: (s) =>
-                      s.prices.some((p) => p.whois_privacy) ? (
+                      // The registrar this row names under "Cheapest register", not any registrar at all.
+                      cheapestRegister(s.prices)?.whoisPrivacy ? (
                         <Shield className="h-5 w-5 text-mint" aria-label="WHOIS privacy included" />
                       ) : (
                         <ShieldOff className="h-5 w-5 text-muted-foreground" aria-label="No WHOIS privacy" />

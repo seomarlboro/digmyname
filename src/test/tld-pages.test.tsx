@@ -22,10 +22,7 @@ import { withFacts } from "@/lib/tldFacts";
 import { TLD_SNAPSHOT, breadcrumbJsonLd, buildTldRoutes, renderTldStatic } from "@/seo/tldRoutes";
 import { ROUTES } from "@/seo/routes";
 
-vi.mock("@/integrations/supabase/client", () => {
-  const chain = { select: () => chain, eq: () => chain, order: () => chain, then: (res: (v: unknown) => void) => res({ data: [], error: null }) };
-  return { supabase: { from: () => chain } };
-});
+vi.mock("@/lib/backend", () => ({ selectRows: async () => [] }));
 
 const NOW = Date.parse("2026-09-15T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;

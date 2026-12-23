@@ -10,6 +10,7 @@ import { getRegistrarColor, getRegistrarUrl } from "@/lib/registrarColors";
 
 import type { DomainResult } from "@/lib/domainData";
 import { deriveCardFacts, type CheapestRegistrar } from "@/lib/cardFacts";
+import { MIN_TERM_YEARS } from "../../supabase/functions/_shared/min-term";
 import type { CardActionKind } from "@/lib/cardClickEvent";
 
 interface DomainCardProps {
@@ -90,10 +91,14 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
     pricePending,
     isReserved,
     premiumPrice,
+    shownPrice,
     registrarName,
     promoCode,
     whoisPrivacy,
   } = deriveCardFacts(result, cheapest);
+  // "$0.98/year" next to "renews $25.94" says two different things about year two.
+  const priceUnit = displayRenew != null && displayRenew !== shownPrice ? " first year" : "/year";
+  const minTerm = MIN_TERM_YEARS[result.tld.extension];
   const buyUrl = registrarName ? getRegistrarUrl(registrarName, domain) : null;
   // When no trusted DB price exists, "Check price" still needs a real
   // registrar search destination — never "#". Spaceship's URL builder works
@@ -444,6 +449,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
                 </Badge>
               )}
               {available && promoCode && <PromoCode code={promoCode} title="Promo code at the cheapest registrar — click to copy" />}
+              {available && minTerm != null && <span className="text-xs text-muted-foreground">{minTerm}-year minimum</span>}
               {/* Only for extensions with tracked prices; a plain link, so the card needs no router. */}
               {available && cheapest && (
                 <a href={`/tld/${ext}`} className="text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline">
@@ -473,7 +479,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
                           <span>
                             <span className="sr-only">Premium </span>
                             {usd(premiumPrice)}
-                            <span className="text-sm font-normal text-muted-foreground">/year</span>
+                            <span className="text-sm font-normal text-muted-foreground">{priceUnit}</span>
                           </span>
                         </p>
                         {displayRenew != null && (
@@ -508,7 +514,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
                   <>
                     <p className="text-2xl font-bold text-foreground">
                       {usd(trustedPrice!)}
-                      <span className="text-sm font-normal text-muted-foreground">/year</span>
+                      <span className="text-sm font-normal text-muted-foreground">{priceUnit}</span>
                     </p>
                     {/* Renewal always sits under the first-year price; a renewal trap is highlighted, not hidden-until-bad. */}
                     {displayRenew != null && (

@@ -3,6 +3,7 @@
  * cheapest registrar's row. One place, so the card and the filter bar can
  * never disagree about what "premium", "check price" or "renewal trap" mean.
  */
+import { RENEWAL_TRAP_RATIO } from "./renewalTrap";
 import { resolveDisplayPrice, type DomainResult } from "./domainData";
 import { hasRegistryPremiumTier } from "../../supabase/functions/_shared/availability-rules";
 
@@ -43,12 +44,15 @@ export interface CardFacts {
   showCheckPrice: boolean;
   /** A registry-premium name whose price a registrar confirmed (server `price`), else null. */
   premiumPrice: number | null;
+  /** The first-year figure the card prints, or null when it prints none
+   *  ("Check price", "Likely premium", "Premium"). Filters and analytics read
+   *  this one, so they can never judge a name by a price nobody sees. */
+  shownPrice: number | null;
   registrarName: string | null;
   promoCode: string | null;
   whoisPrivacy: boolean;
 }
 
-export const RENEWAL_TRAP_RATIO = 1.8;
 
 export function deriveCardFacts(result: DomainResult, cheapest: CheapestRegistrar | undefined): CardFacts {
   const available = result.available === true;
@@ -102,6 +106,7 @@ export function deriveCardFacts(result: DomainResult, cheapest: CheapestRegistra
     hasHighRenewal,
     showCheckPrice,
     premiumPrice,
+    shownPrice: !available ? null : isPremium ? premiumPrice : isLikelyPremium || showCheckPrice ? null : trustedPrice,
     // A confirmed premium price is Porkbun's (the only registrar the pipeline
     // asks per name), so the card names Porkbun and links there — not the
     // cheapest standard-price registrar, whose promo and privacy do not apply.

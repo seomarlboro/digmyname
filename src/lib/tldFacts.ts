@@ -15,7 +15,7 @@
  *     padded ones.
  */
 import factsJson from "../data/tldFacts.json";
-import { RENEWAL_TRAP_RATIO } from "./resultFilters";
+import { RENEWAL_TRAP_RATIO } from "./renewalTrap";
 import { formatDay } from "./tldPages";
 import type { TldPage, TldPageWithFacts, TldPriceRow } from "./tldPages";
 

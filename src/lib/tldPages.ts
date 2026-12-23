@@ -18,15 +18,14 @@
  */
 import { BROWSER_RDAP } from "./browserLane";
 import { isOnRequestTld, isSearchableTld } from "./searchableTlds";
-import { STALE_AFTER_DAYS, TLD_ORDER } from "./pricing";
-import { RENEWAL_TRAP_RATIO } from "./resultFilters";
+import { MAX_PRICE_AGE_DAYS, STALE_AFTER_DAYS, TLD_ORDER } from "./pricing";
+import { RENEWAL_TRAP_RATIO } from "./renewalTrap";
 
 export const TLD_HUB_PATH = "/tld";
 /** registrar_prices columns the snapshot and the live page refresh read. */
 export const PRICE_COLUMNS =
   "tld,registrar,reg_price,renew_price,transfer_price,icann_fee,promo_code,whois_privacy,supported,verified_at,updated_at";
-/** Same limit as the API's STALE_PRICE_MAX_DAYS: an older price is not shown at all. */
-export const MAX_PRICE_AGE_DAYS = 60;
+export { MAX_PRICE_AGE_DAYS };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

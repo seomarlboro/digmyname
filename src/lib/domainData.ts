@@ -1,4 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
+import { invokeFunction } from "./backend";
+import { isSecondLevelSuffix } from "../../supabase/functions/_shared/domain-name";
 import { ON_REQUEST_TLDS, SEARCHABLE_TLDS } from "./searchableTlds";
 
 /** A curated extension. Deliberately nothing else: prices come from the live
@@ -99,31 +100,49 @@ export interface ParsedQuery {
   typedTld: TLD | null;
   /** A typed extension we do NOT track, verbatim and without the dot. Nothing is checked for it. */
   unsupportedTld: string | null;
+  /** The label searched is not what was typed: letters outside a–z were folded or dropped. */
+  rewritten?: true;
+  /** Why nothing is searched although something was typed. */
+  problem?: "no_letters" | "too_long" | "reserved_hyphens";
 }
+
+/** A pasted URL or address → its host: scheme, login, port, path and query go. */
+const hostOf = (raw: string) =>
+  raw.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").split(/[/?#]/)[0].replace(/^.*@/, "").replace(/:\d*$/, "");
 
 export function parseQuery(query: string): ParsedQuery {
   const empty: ParsedQuery = { base: "", typedTld: null, unsupportedTld: null };
-  if (!query.trim()) return empty;
+  const typed = query.trim();
+  if (!typed) return empty;
 
-  // Detect if user typed a full domain like "jitr.com" — extract SLD + TLD.
-  let baseName = query.toLowerCase().trim().replace(/[^a-z0-9.-]/g, "");
+  // Letters outside a–z: accents fold to their base letter (münchen → munchen),
+  // anything else drops out. Either way the visitor is told what was searched.
+  const host = hostOf(typed.toLowerCase());
+  const rewritten = /[^\p{ASCII}]/u.test(host);
+  const clean = (label: string) => label.normalize("NFKD").replace(/[^a-z0-9-]/g, "");
+
+  const labels = host.split(".").filter((l) => l.trim());
+  if (labels.length > 2 && labels[0] === "www") labels.shift();
+  let base = clean(labels[0] ?? "");
   let typedTld: TLD | null = null;
   let unsupportedTld: string | null = null;
-  if (baseName.includes(".")) {
-    const parts = baseName.split(".").filter(Boolean);
-    if (parts.length >= 2) {
-      const maybeTld = parts.slice(1).join(".");
-      const match = tldMap.get(maybeTld);
-      baseName = parts[0];
-      if (match) typedTld = match;
-      else unsupportedTld = maybeTld;
-    } else {
-      baseName = parts[0] ?? "";
-    }
+  if (labels.length >= 2) {
+    // The name is the label right before the extension: `mail.acme.com` is
+    // about `acme`, and `acme.co.uk` ends in one extension, not two labels.
+    const lastTwo = labels.slice(-2).map(clean).join(".");
+    const last = labels[labels.length - 1].trim();
+    const extension = labels.length > 2 && isSecondLevelSuffix(lastTwo) ? lastTwo : clean(last) || last;
+    base = clean(labels[labels.length - 1 - extension.split(".").length]);
+    typedTld = tldMap.get(extension) ?? null;
+    if (!typedTld) unsupportedTld = extension;
   }
-  const base = baseName.replace(/[^a-z0-9-]/g, "");
-  if (!base) return empty;
-  return { base, typedTld, unsupportedTld };
+  // A hyphen cannot open or close a label; "my-" is a name still being typed.
+  base = base.replace(/^-+|-+$/g, "");
+  if (!base) return rewritten ? { ...empty, problem: "no_letters" } : empty;
+  if (base.length > 63) return { ...empty, problem: "too_long" };
+  // Hyphens in positions 3–4 are reserved for encoded names (xn--).
+  if (/^..--/.test(base) && !base.startsWith("xn--")) return { ...empty, problem: "reserved_hyphens" };
+  return { base, typedTld, unsupportedTld, ...(rewritten ? { rewritten: true } : {}) };
 }
 
 /** Generate domain list with placeholder availability (all unknown/checking) */
@@ -132,7 +151,7 @@ export function generateDomainList(query: string, withVariations = false, allowe
   if (!q) return [];
 
   const names = withVariations
-    ? [q, ...VARIATION_PREFIXES.slice(0, VARIATION_COUNT).map((p) => p + q)]
+    ? [q, ...VARIATION_PREFIXES.slice(0, VARIATION_COUNT).map((p) => p + q).filter((n) => n.length <= 63)]
     : [q];
   const results: DomainResult[] = [];
 
@@ -289,7 +308,7 @@ export async function checkDomainsAvailability(
   const results = new Map<string, AvailabilityInfo>();
 
   try {
-    const { data, error } = await supabase.functions.invoke("check-domains", {
+    const { data, error } = await invokeFunction<{ results?: ({ domain: string } & AvailabilityInfo)[] }>("check-domains", {
       body: opts?.verifyPremium ? { domains, verifyPremium: true } : opts?.quotePrices ? { domains, quotePrices: true } : { domains },
       signal,
     });

@@ -34,7 +34,7 @@ const com = [
 
 describe("winners per action", () => {
   it("each column names its own registrar", () => {
-    expect(cheapestRegister(com)).toEqual({ registrar: "GoDaddy", price: 5.19, promo: null });
+    expect(cheapestRegister(com)).toEqual({ registrar: "GoDaddy", price: 5.19, promo: null, whoisPrivacy: true });
     expect(cheapestRenew(com)).toEqual({ registrar: "Spaceship", price: 10.18, promo: null });
     expect(cheapestTransfer(com)).toEqual({ registrar: "OVHcloud", price: 9.2, promo: null });
   });
@@ -77,5 +77,12 @@ describe("freshness", () => {
     expect(formatUpdated("2026-09-10T11:30:00Z", now)).toBe("30 min ago");
     expect(formatUpdated("2026-09-10T02:00:00Z", now)).toBe("10 h ago");
     expect(formatUpdated("2026-09-06T12:00:00Z", now)).toBe("4 d ago");
+  });
+});
+
+describe("WHOIS privacy column", () => {
+  it("speaks for the registrar the row names, not for any registrar that has it", () => {
+    const rows = [price("io", "Cheap", 10, 20, null, { whois_privacy: false }), price("io", "Dear", 30, 30)];
+    expect(cheapestRegister(rows)).toMatchObject({ registrar: "Cheap", whoisPrivacy: false });
   });
 });

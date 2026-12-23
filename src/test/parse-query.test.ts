@@ -54,3 +54,39 @@ describe("parseQuery", () => {
     expect(generateDomainList("acme.io")[0].tld.extension).toBe("io");
   });
 });
+
+/** 2026-12-23: a pasted address used to be glued into one label ("httpswww"), and "www" or "mail" searched instead of the name. */
+describe("parseQuery: what people actually paste", () => {
+  it.each([
+    ["https://www.example.com/path?x=1#top", "example", "com"],
+    ["http://user@example.io:8080/", "example", "io"],
+    ["www.example.com", "example", "com"],
+    ["mail.google.com", "google", "com"],
+    ["example.com/", "example", "com"],
+  ])("%s → %s", (input, base, tld) => {
+    expect(parseQuery(input)).toMatchObject({ base, unsupportedTld: null });
+    expect(parseQuery(input).typedTld?.extension).toBe(tld);
+  });
+
+  it("www is a name of its own when nothing else is there", () => {
+    expect(parseQuery("www.com").base).toBe("www");
+    expect(parseQuery("shop.acme.co.uk")).toMatchObject({ base: "acme", unsupportedTld: "co.uk" });
+  });
+
+  it("folds accents and says the label was rewritten", () => {
+    expect(parseQuery("münchen.com")).toMatchObject({ base: "munchen", rewritten: true });
+    expect(parseQuery("acme")).not.toHaveProperty("rewritten");
+  });
+
+  it("a name with no Latin letters is not turned into its extension", () => {
+    expect(parseQuery("пример.com")).toMatchObject({ base: "", problem: "no_letters" });
+    expect(parseQuery("acme.рф")).toMatchObject({ base: "acme", unsupportedTld: "рф" });
+  });
+
+  it("labels no registry accepts are not searched", () => {
+    expect(parseQuery("my-").base).toBe("my");
+    expect(parseQuery("a".repeat(64)).problem).toBe("too_long");
+    expect(parseQuery("ab--cd").problem).toBe("reserved_hyphens");
+    expect(parseQuery("xn--mnchen-3ya").base).toBe("xn--mnchen-3ya");
+  });
+});

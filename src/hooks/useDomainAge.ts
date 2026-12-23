@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { invokeFunction } from "@/lib/backend";
 
 export interface DomainAge {
   created: string | null;
@@ -22,9 +22,7 @@ async function flush() {
 
   let results: Record<string, DomainAge> = {};
   try {
-    const { data, error } = await supabase.functions.invoke("domain-age", {
-      body: { domains: batch },
-    });
+    const { data, error } = await invokeFunction<{ results?: Record<string, DomainAge> }>("domain-age", { body: { domains: batch } });
     if (!error && data?.results) results = data.results;
   } catch {
     // silent — age is a nice-to-have enrichment

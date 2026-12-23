@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
+
+/** Favourites need an account, so the client loads with the first signed-in call. */
+const client = () => import("@/integrations/supabase/client").then((m) => m.supabase);
 
 export const useFavorites = () => {
   const { user } = useAuth();
@@ -10,7 +12,7 @@ export const useFavorites = () => {
     queryKey: ["favorites", user?.id],
     queryFn: async () => {
       if (!user) return [];
-      const { data, error } = await supabase
+      const { data, error } = await (await client())
         .from("domain_favorites")
         .select("domain")
         .eq("user_id", user.id);
@@ -23,7 +25,7 @@ export const useFavorites = () => {
   const addFavorite = useMutation({
     mutationFn: async (domain: string) => {
       if (!user) throw new Error("Not authenticated");
-      const { error } = await supabase
+      const { error } = await (await client())
         .from("domain_favorites")
         .insert({ user_id: user.id, domain });
       if (error) throw error;
@@ -34,7 +36,7 @@ export const useFavorites = () => {
   const removeFavorite = useMutation({
     mutationFn: async (domain: string) => {
       if (!user) throw new Error("Not authenticated");
-      const { error } = await supabase
+      const { error } = await (await client())
         .from("domain_favorites")
         .delete()
         .eq("user_id", user.id)

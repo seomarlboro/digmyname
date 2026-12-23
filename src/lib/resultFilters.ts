@@ -6,6 +6,7 @@
  * purchase); Status picks which verdicts are shown at all.
  */
 import type { CardFacts } from "./cardFacts";
+import { RENEWAL_TRAP_RATIO } from "./renewalTrap";
 
 export const PRICE_MIN = 0;
 /** The slider's top stop is open-ended: "$200+" means "no upper bound". */
@@ -51,9 +52,6 @@ export function activeFilterCount(f: ResultFilters, selectedTlds: number): numbe
   return selectedTlds + f.features.size + (isStatusActive(f) ? 1 : 0) + (isPriceActive(f) ? 1 : 0);
 }
 
-/** Renewal above this multiple of the first-year price is flagged as a trap (same threshold the cards use). */
-export const RENEWAL_TRAP_RATIO = 1.8;
-
 const hasFeature = (facts: CardFacts, feature: Feature): boolean => {
   switch (feature) {
     case "whois_privacy":
@@ -61,9 +59,9 @@ const hasFeature = (facts: CardFacts, feature: Feature): boolean => {
     case "promo_code":
       return facts.promoCode != null;
     case "fair_renewal":
-      return facts.trustedPrice != null && facts.renewPrice != null && facts.renewPrice <= facts.trustedPrice * RENEWAL_TRAP_RATIO;
+      return facts.shownPrice != null && facts.renewPrice != null && facts.renewPrice <= facts.shownPrice * RENEWAL_TRAP_RATIO;
     case "standard_price":
-      return facts.trustedPrice != null && !facts.isPremium && !facts.isLikelyPremium && !facts.showCheckPrice;
+      return facts.shownPrice != null && !facts.isPremium;
   }
 };
 
@@ -82,10 +80,10 @@ export function matchesFilters(facts: CardFacts, filters: ResultFilters): boolea
   if (verdict !== "available") return false;
 
   if (isPriceActive(filters)) {
-    if (facts.trustedPrice == null) return false;
+    if (facts.shownPrice == null) return false;
     const [lo, hi] = filters.price;
-    if (facts.trustedPrice < lo) return false;
-    if (hi < PRICE_MAX && facts.trustedPrice > hi) return false;
+    if (facts.shownPrice < lo) return false;
+    if (hi < PRICE_MAX && facts.shownPrice > hi) return false;
   }
   for (const feature of filters.features) {
     if (!hasFeature(facts, feature)) return false;

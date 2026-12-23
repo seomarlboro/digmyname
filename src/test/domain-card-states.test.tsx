@@ -4,9 +4,7 @@ import type { CheapestRegistrar } from "@/lib/cardFacts";
 import type { DomainResult } from "@/lib/domainData";
 
 const invoke = vi.fn(async (..._args: unknown[]) => ({ data: { results: {} }, error: null }));
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { functions: { invoke: (...args: unknown[]) => invoke(...args) } },
-}));
+vi.mock("@/lib/backend", () => ({ invokeFunction: (...args: unknown[]) => invoke(...args) }));
 
 const storeRow: CheapestRegistrar = { registrar: "Namecheap", regPrice: 0.98, renewPrice: 44.48, affiliateUrl: null, promoCode: null, whoisPrivacy: false };
 const row = (extra: Partial<DomainResult>): DomainResult =>
@@ -103,3 +101,26 @@ describe("DomainCard: a name the registry lists as free but a registrar will not
   });
 });
 
+
+/** 2026-12-23: "$0.98/year" next to "renews $44.48/yr" said two different things about year two. */
+describe("DomainCard: what the price covers", () => {
+  afterEach(() => { cleanup(); invoke.mockClear(); });
+  const free = (extension: string) => row({ domain: `acme.${extension}`, tld: { extension }, available: true });
+
+  it("a promotional first year is not called a yearly price", async () => {
+    const { container } = await card(free("store"), false, storeRow);
+    expect(container.textContent).toContain("$0.98 first year");
+    expect(container.textContent).not.toContain("$0.98/year");
+  });
+
+  it("the same price every year keeps /year", async () => {
+    const { container } = await card(free("store"), false, { ...storeRow, regPrice: 11.4, renewPrice: 11.4 });
+    expect(container.textContent).toContain("$11.40/year");
+  });
+
+  it("an extension sold in two-year terms says so", async () => {
+    expect((await card(free("ai"), false, storeRow)).container.textContent).toContain("2-year minimum");
+    cleanup();
+    expect((await card(free("store"), false, storeRow)).container.textContent).not.toContain("minimum");
+  });
+});

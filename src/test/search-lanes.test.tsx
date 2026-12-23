@@ -38,18 +38,9 @@ describe("searchLanes", () => {
  * component with fake timers and asserts the lanes leave on schedule.
  */
 const invoke = vi.fn(async (..._args: unknown[]) => ({ data: { results: [] }, error: null }));
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    from: () => ({
-      insert: vi.fn().mockResolvedValue({ data: null, error: null }),
-      select: () => ({ eq: () => ({ order: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) }) }),
-    }),
-    functions: { invoke: (...args: unknown[]) => invoke(...args) },
-    auth: {
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-      getSession: async () => ({ data: { session: null } }),
-    },
-  },
+vi.mock("@/lib/backend", () => ({
+  invokeFunction: (...args: unknown[]) => invoke(...args),
+  selectRows: async () => [],
 }));
 
 describe("DomainSearch lanes", () => {
@@ -403,5 +394,90 @@ describe("DomainSearch lanes", () => {
     expect(container.textContent).not.toContain("Couldn't reach our server");
     expect(container.textContent).not.toContain("No connection");
     expect(container.textContent).toContain("Check price");
+  });
+
+  // ---- 2026-12-23 -------------------------------------------------------
+
+  const mount = async () => {
+    const { default: DomainSearch } = await import("@/components/DomainSearch");
+    const { DEFAULT_FILTERS } = await import("@/lib/resultFilters");
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DomainSearch selectedTlds={new Set()} filters={DEFAULT_FILTERS} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = container.querySelector('input[aria-label="Search domain name"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const type = (text: string) =>
+      act(async () => {
+        setter.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const settle = async () => {
+      for (const step of [80, 170, 50, 800, 50]) await act(async () => { vi.advanceTimersByTime(step); for (let i = 0; i < 20; i++) await Promise.resolve(); });
+    };
+    const names = () => [...container.querySelectorAll("h3")].map((h) => h.textContent);
+    return { container, type, settle, names };
+  };
+  /** Every name in one state, for every authoritative request. */
+  const answerAll = (available: boolean) =>
+    invoke.mockImplementation(async (name: unknown, options: unknown) => {
+      if (name !== "check-domains") return { data: { results: [] }, error: null };
+      const { domains } = (options as { body: { domains: string[] } }).body;
+      return { data: { results: domains.map((domain) => ({ domain, available })) }, error: null } as never;
+    });
+  const askedNames = () => invoke.mock.calls.filter((c) => c[0] === "check-domains").flatMap((c) => (c[1] as { body: { domains: string[] } }).body.domains);
+
+  it("coming back to a name answered minutes ago asks nothing again and leaves no clock running", async () => {
+    answerAll(false);
+    const { container, type, settle } = await mount();
+    await type("acmeforge");
+    await settle();
+    expect(askedNames().length).toBeGreaterThan(40);
+    await type("acmeforgex");
+    await settle();
+
+    invoke.mockClear();
+    fetchMock.mockClear();
+    await type("acmeforge");
+    await settle();
+    expect(askedNames()).toEqual([]);
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("/public-api/fast?"))).toHaveLength(0);
+    expect(container.querySelector('a[title^="How we measure"]')).toBeNull();
+  });
+
+  it("the Taken list opens short, says how many rows it holds back, and shows them all", async () => {
+    answerAll(false);
+    const { container, type, settle, names } = await mount();
+    await type("acmeforge");
+    await settle();
+    expect(names()).toHaveLength(10);
+    const more = [...container.querySelectorAll("button")].find((b) => /^Show all \d+$/.test(b.textContent ?? ""))!;
+    const total = Number(more.textContent!.replace(/\D/g, ""));
+    await act(async () => { more.click(); });
+    expect(names()).toHaveLength(total);
+  });
+
+  it("the next keystroke keeps the current cards on screen until the new ones exist", async () => {
+    answerAll(true);
+    const { container, type, settle, names } = await mount();
+    await type("acmeforge");
+    await settle();
+    await type("acmeforges");
+    expect(names()).toContain("acmeforge.com");
+    expect(container.querySelector('[aria-busy="true"]')!.className).toContain("pointer-events-none");
+    await act(async () => { vi.advanceTimersByTime(80); });
+    expect(names()).toContain("acmeforges.com");
+    expect(names()).not.toContain("acmeforge.com");
+  });
+
+  it("a name in another script says why nothing is searched", async () => {
+    const { container, type, settle, names } = await mount();
+    await type("пример");
+    await settle();
+    expect(names()).toEqual([]);
+    expect(container.textContent).toContain("try the name in Latin letters");
   });
 });

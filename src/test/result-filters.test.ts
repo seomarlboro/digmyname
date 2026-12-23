@@ -120,3 +120,28 @@ describe("filter bookkeeping", () => {
     expect(isPriceActive(filters({ price: [0, 199] }))).toBe(true);
   });
 });
+
+/** 2026-12-23: a $6,823 premium name passed "$0–$20" on the strength of the extension's $0.98 standard price. */
+describe("filters judge the price the card shows", () => {
+  const store = cheap({ regPrice: 0.98, renewPrice: 1.2 });
+  const under20 = filters({ price: [0, 20] });
+  const fair = filters({ features: new Set(["fair_renewal"]) });
+  const passes = (extra: Partial<DomainResult>, f: ResultFilters) => matchesFilters(deriveCardFacts(row("store", extra), store), f);
+
+  it("a confirmed premium name is filtered by its own price", () => {
+    expect(passes({ premium: true, gdPrice: 6823 }, under20)).toBe(false);
+    expect(passes({ premium: true, gdPrice: 15 }, under20)).toBe(true);
+  });
+
+  it("a card that shows no figure cannot match a price range or a renewal promise", () => {
+    for (const extra of [{ premium: true }, { likelyPremium: true }, { premiumUnverified: true }, { priceUnverified: true }]) {
+      expect(passes(extra, under20), JSON.stringify(extra)).toBe(false);
+      expect(passes(extra, fair), JSON.stringify(extra)).toBe(false);
+    }
+  });
+
+  it("a premium renewal is compared with the premium price, not the standard one", () => {
+    expect(passes({ premium: true, gdPrice: 500, premiumRenewPrice: 500 }, fair)).toBe(true);
+    expect(passes({ premium: true, gdPrice: 100, premiumRenewPrice: 500 }, fair)).toBe(false);
+  });
+});

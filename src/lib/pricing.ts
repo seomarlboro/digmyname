@@ -44,6 +44,8 @@ export interface Winner {
   registrar: string;
   price: number;
   promo: string | null;
+  /** Set on the registration winner only. */
+  whoisPrivacy?: boolean;
 }
 
 const lowestBy = (list: RegistrarPrice[], value: (p: RegistrarPrice) => number): RegistrarPrice | null =>
@@ -51,7 +53,7 @@ const lowestBy = (list: RegistrarPrice[], value: (p: RegistrarPrice) => number):
 
 export const cheapestRegister = (list: RegistrarPrice[]): Winner | null => {
   const best = lowestBy(list, (p) => p.reg_price);
-  return best ? { registrar: best.registrar, price: best.reg_price, promo: best.promo_code ?? null } : null;
+  return best ? { registrar: best.registrar, price: best.reg_price, promo: best.promo_code ?? null, whoisPrivacy: best.whois_privacy === true } : null;
 };
 
 export const cheapestRenew = (list: RegistrarPrice[]): Winner | null => {
@@ -103,6 +105,13 @@ export function splitByComparison(summaries: TldSummary[]): { compared: TldSumma
 }
 
 export const STALE_AFTER_DAYS = 14;
+
+/** Same limit as the API's STALE_PRICE_MAX_DAYS: an older price is not shown at all. */
+export const MAX_PRICE_AGE_DAYS = 60;
+
+/** Rows recent enough to show. */
+export const freshRows = <T extends { updated_at: string }>(rows: T[], now = Date.now()): T[] =>
+  rows.filter((r) => now - Date.parse(r.updated_at) <= MAX_PRICE_AGE_DAYS * 24 * 60 * 60 * 1000);
 
 export const isStale = (iso: string | undefined, now = Date.now()) => {
   if (!iso) return false;

@@ -18,13 +18,7 @@ export const CARD_ACTION_EVENT: Record<CardActionKind, SiteEventName> = {
 
 type CheapestFor = (r: DomainResult) => CheapestRegistrar | undefined;
 
-/** The first-year price the card shows as a number, or null ("Premium", "Likely premium", "Check price"). */
-function shownPrice(r: DomainResult, cheapestFor: CheapestFor): number | null {
-  const f = deriveCardFacts(r, cheapestFor(r));
-  if (f.isPremium) return f.premiumPrice;
-  if (f.isLikelyPremium || f.showCheckPrice) return null;
-  return f.trustedPrice;
-}
+const shownPrice = (r: DomainResult, cheapestFor: CheapestFor) => deriveCardFacts(r, cheapestFor(r)).shownPrice;
 
 /** Where a card's Buy button goes: the named registrar, or Spaceship's search when no price is known. */
 export function buyRegistrar(r: DomainResult, cheapest: CheapestRegistrar | undefined): string {

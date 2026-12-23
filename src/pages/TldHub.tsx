@@ -2,14 +2,14 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { selectRows } from "@/lib/backend";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
 import { Input } from "@/components/ui/input";
 import { DataTable, Eyebrow, PageHeader, PageMain, Section, type DataColumn, type DataRowGroup } from "@/components/PageKit";
 import { getRegistrarColor } from "@/lib/registrarColors";
 import { cn } from "@/lib/utils";
-import { TLD_SNAPSHOT, breadcrumbJsonLd, tldHubRoute } from "@/seo/tldRoutes";
+import { TLD_SNAPSHOT, tldHubRoute } from "@/seo/tldRoutes";
 import {
   PRICE_COLUMNS,
   TLD_HUB_PATH,
@@ -24,10 +24,9 @@ import {
 } from "@/lib/tldPages";
 
 async function fetchAll(): Promise<TldSnapshot> {
-  const { data, error } = await supabase.from("registrar_prices").select(PRICE_COLUMNS);
-  if (error) throw error;
+  const rows = await selectRows<RawPriceRow>("registrar_prices", { select: PRICE_COLUMNS });
   const facts = new Map(TLD_SNAPSHOT.tlds.map((t) => [t.tld, t]));
-  return snapshotFromRows((data ?? []) as unknown as RawPriceRow[], (tld) => ({
+  return snapshotFromRows(rows, (tld) => ({
     registryHost: facts.get(tld)?.registryHost ?? null,
     inIanaBootstrap: facts.get(tld)?.inIanaBootstrap ?? null,
   }));

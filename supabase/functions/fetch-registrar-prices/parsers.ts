@@ -18,6 +18,7 @@
 //   - GoDaddy per-TLD pages: server-rendered "Starting at <s>$regular</s> $promo /1st yr",
 //     sometimes with "N-year purchase required".
 
+import { MIN_TERM_YEARS } from "../_shared/min-term.ts";
 import { registrarMoney } from "../_shared/money.ts";
 
 export interface ParsedPrice {
@@ -72,12 +73,10 @@ export function exactTld(cell: string): string | null {
 }
 
 /**
- * Registries that sell no single year. Some registrars quote the whole first
- * term for these ("$160, renews at $80"), others quote per year; our columns are
- * per year, so a quote that is exactly the term total is brought back to one.
+ * Where no single year is sold, some registrars quote the whole first term
+ * ("$160, renews at $80") and others quote per year. Our columns are per year,
+ * so a quote that is exactly the term total is brought back to one.
  */
-export const MIN_TERM_YEARS: Readonly<Record<string, number>> = { ai: 2 };
-
 export function perYearRegistration(tld: string, reg: number, renew: number): number {
   const years = MIN_TERM_YEARS[tld];
   return years && Math.abs(reg - renew * years) < 0.01 ? renew : reg;

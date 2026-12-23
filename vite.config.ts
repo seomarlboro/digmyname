@@ -4,12 +4,11 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { prerenderRoutes } from "./scripts/prerender-plugin";
 
-// Long-lived vendor chunks: a page edit no longer invalidates React, Radix or
+// Long-lived vendor chunks: a page edit no longer invalidates React or
 // supabase-js in the browser cache, and the per-page chunks stay small.
 const VENDOR_GROUPS: [RegExp, string][] = [
   [/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/, "vendor-react"],
   [/[\\/]node_modules[\\/]@supabase[\\/]/, "vendor-supabase"],
-  [/[\\/]node_modules[\\/]@radix-ui[\\/]/, "vendor-radix"],
 ];
 
 // https://vitejs.dev/config/

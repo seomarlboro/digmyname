@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { selectRows } from "@/lib/backend";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
 import NotFound from "@/pages/NotFound";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { isSearchableTld } from "@/lib/searchableTlds";
 import { withFacts } from "@/lib/tldFacts";
 import { FOOTER_TLDS } from "@/generated/tld-links";
-import { TLD_SNAPSHOT, breadcrumbJsonLd, tldPageRoute } from "@/seo/tldRoutes";
+import { TLD_SNAPSHOT, tldPageRoute } from "@/seo/tldRoutes";
 import {
   PRICE_COLUMNS,
   TLD_HUB_PATH,
@@ -37,10 +37,9 @@ const TLD_RE = /^[a-z0-9-]{2,63}$/;
 
 /** Live rows for one TLD, shaped like the build snapshot. RDAP facts are build-time only, so they come from the snapshot. */
 async function fetchTld(tld: string, known: SnapshotTld | null): Promise<SnapshotTld | null> {
-  const { data, error } = await supabase.from("registrar_prices").select(PRICE_COLUMNS).eq("tld", tld);
-  if (error) throw error;
+  const rows = await selectRows<RawPriceRow>("registrar_prices", { select: PRICE_COLUMNS, tld: `eq.${tld}` });
   const facts = { registryHost: known?.registryHost ?? null, inIanaBootstrap: known?.inIanaBootstrap ?? null };
-  return snapshotFromRows((data ?? []) as unknown as RawPriceRow[], () => facts).tlds[0] ?? null;
+  return snapshotFromRows(rows, () => facts).tlds[0] ?? null;
 }
 
 const Money = ({ value, suffix, warn = false }: { value: number; suffix?: string; warn?: boolean }) => (

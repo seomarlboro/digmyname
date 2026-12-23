@@ -1,5 +1,4 @@
-import { Toaster } from "@/components/ui/toaster";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import Toaster from "@/components/LazyToaster";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -33,7 +32,6 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
       <AuthProvider>
-        <TooltipProvider>
           <Toaster />
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <div className="relative min-h-screen bg-background">
@@ -66,7 +64,6 @@ const App = () => (
             </div>
 
           </BrowserRouter>
-        </TooltipProvider>
       </AuthProvider>
     </ThemeProvider>
   </QueryClientProvider>

@@ -1,10 +1,12 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from "react";
 import { Search, X, Loader2, CheckCircle2, LayoutGrid, List, AlertCircle, Zap } from "lucide-react";
 import { useCheapestRegistrars } from "@/hooks/useCheapestRegistrars";
 import { useAuth } from "@/hooks/useAuth";
 import { useFavorites } from "@/hooks/useFavorites";
 import AuthDialog from "@/components/LazyAuthDialog";
 import LiveStopwatch from "@/components/LiveStopwatch";
+import ResultsMeter from "@/components/ResultsMeter";
+import { Button } from "@/components/ui/button";
 import { deriveCardFacts } from "@/lib/cardFacts";
 import { matchesFilters, type ResultFilters } from "@/lib/resultFilters";
 import { earlyHeadline, isPremiumSuspectSld, quoteChunks, sldOf } from "@/lib/searchLanes";
@@ -34,7 +36,7 @@ const StarsIcon = ({ className, active }: { className?: string; active?: boolean
 );
 import DomainCard from "@/components/DomainCard";
 
-import { generateDomainList, parseQuery, checkDomainsAvailability, checkDomainsFast, applyFastVerdict, applyVerdict, TLD_RANK, VARIATION_PREFIXES, VARIATION_COUNT, type DomainResult, type AvailabilityResponse, type FastInfo } from "@/lib/domainData";
+import { generateDomainList, parseQuery, checkDomainsAvailability, checkDomainsFast, applyFastVerdict, applyVerdict, TLD_RANK, VARIATION_PREFIXES, VARIATION_COUNT, type DomainResult, type AvailabilityResponse, type FastInfo, type ParsedQuery } from "@/lib/domainData";
 
 /** The toggle used to be labelled "AI suggestions". There is no model behind it:
  *  it prepends a fixed list of words. The control now says which ones. */
@@ -49,6 +51,32 @@ const byTldAuthority = (a: DomainResult, b: DomainResult) => {
   if (ra !== rb) return ra - rb;
   return a.tld.extension.localeCompare(b.tld.extension);
 };
+
+/** Rows of the Taken / Couldn't verify lists before "Show all". */
+const COLLAPSED_ROWS = 10;
+/** Placeholder rows on screen while names are being checked; the heading has the full count. */
+const CHECKING_SHOWN = 20;
+
+/** Why something was typed and nothing was searched. */
+const PROBLEM_TEXT: Record<NonNullable<ParsedQuery["problem"]>, string> = {
+  no_letters: "Only a–z, 0–9 and hyphens can be checked — try the name in Latin letters.",
+  too_long: "That's longer than a domain name can be — 63 characters is the limit.",
+  reserved_hyphens: "A name can't have hyphens in both the 3rd and 4th positions — registries reserve that for encoded names.",
+};
+
+const Count = ({ value, label, className }: { value: number; label: string; className: string }) => (
+  <span className="text-muted-foreground">
+    <span className={`inline-block text-right tabular-nums text-lg font-extrabold sm:min-w-[2.5ch] sm:text-2xl ${className}`}>{value}</span> {label}
+  </span>
+);
+
+const SectionHeading = ({ icon, title, count }: { icon: ReactNode; title: string; count: number }) => (
+  <div className="mb-4 mt-8 flex items-center gap-2">
+    {icon}
+    <h2 className="text-lg font-bold text-foreground">{title}</h2>
+    <span className="text-sm tabular-nums text-muted-foreground">{count}</span>
+  </div>
+);
 
 interface DomainSearchProps {
   selectedTlds: Set<string>;
@@ -125,6 +153,8 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
   const [nameVariations, setNameVariations] = useState(false);
   const [viewMode, setViewMode] = useState<"cards" | "compact">("cards");
   const [scrolled, setScrolled] = useState(false);
+  /** Sections opened past COLLAPSED_ROWS; kept from one search to the next. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   // Auth, favourites and the price table are read ONCE here and handed to the
   // cards as props: one card per default TLD, each subscribing to react-query itself, meant
@@ -285,7 +315,16 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
         tldCount: domains.length,
       });
 
-      const domainNames = domains.map((d) => d.domain);
+      // Rows hydrated from the session cache already show their verdict: they
+      // are asked about by no lane. When every row is one of them nothing was
+      // measured, so the stopwatch goes away instead of ticking forever.
+      const checkingNow = new Set(hydrated.filter((d) => d.checking).map((d) => d.domain));
+      const domainNames = domains.map((d) => d.domain).filter((d) => checkingNow.has(d));
+      const typedCard = domains[0]?.domain;
+      if (checkingNow.size === 0) {
+        typingStopRef.current = null;
+        setStopwatch("idle");
+      }
 
       // Step 2: Fast DNS pre-check — fired in the BACKGROUND (never awaited) so a
       // slow/large DNS batch can't delay the authoritative lookups below.
@@ -315,11 +354,8 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
         });
       };
 
-      // Rows hydrated from the session cache already show their verdict — a
-      // DNS pre-check for them has nothing to flip, so don't spend the probes.
-      const fastTargets = hydrated.filter((d) => d.checking).map((d) => d.domain);
-      for (let i = 0; i < fastTargets.length; i += FAST_CHUNK) {
-        const chunk = fastTargets.slice(i, i + FAST_CHUNK);
+      for (let i = 0; i < domainNames.length; i += FAST_CHUNK) {
+        const chunk = domainNames.slice(i, i + FAST_CHUNK);
         void checkDomainsFast(chunk, job.ctl.signal).then(applyFast).catch(() => {});
       }
 
@@ -328,7 +364,6 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
       // the same two base signals the edge checks first, under the same rules
       // (src/lib/browserLane.ts). Like the fast lane it only fills rows still
       // Checking, and the authoritative wave overwrites it when it lands.
-      const checkingNow = new Set(hydrated.filter((d) => d.checking).map((d) => d.domain));
       const applyBrowser = (v: BrowserVerdict) => {
         if (job.cancelled || v.state === "unknown") return;
         setResults((prev) => {
@@ -374,7 +409,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
       const rest: string[] = [];
       for (const d of domainNames) {
         const tld = d.slice(d.indexOf(".") + 1);
-        if ((d === domainNames[0] || isTop(d)) && !seenTop.has(tld)) {
+        if ((d === typedCard || isTop(d)) && !seenTop.has(tld)) {
           seenTop.add(tld);
           solo.push(d);
         } else {
@@ -449,13 +484,14 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
       // It is the card the stopwatch usually stops on, so it must not sit
       // behind the authoritative debounce; a superseded prefix is aborted by
       // `ctl` like every other in-flight request.
-      const headline = earlyHeadline(solo);
+      // (A headline answered from the session cache is not asked about again.)
+      const headline = solo[0] === typedCard ? earlyHeadline(solo) : null;
       const headlineDone = headline ? runBatch([headline]) : Promise.resolve();
       const laterSolo = headline ? solo.filter((d) => d !== headline) : solo;
       // The browser lane asks the registry for the headline card NOW — also for
       // a short (premium-suspect) label, which the server lane holds back: the
       // browser can still show "taken" at once, and never "available" for it.
-      if (solo[0]) browserLane([solo[0]]);
+      if (solo[0] === typedCard && typedCard) browserLane([typedCard]);
 
       // Debounce, lane two: wait out the rest of AUTH_DEBOUNCE_MS before the
       // full authoritative wave. If the query moves on meanwhile, this search is
@@ -465,7 +501,7 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
 
       // The other popular TLDs get their browser answer with the wave, one
       // registry query each, so the whole top row flips at registry speed.
-      browserLane(solo.slice(1));
+      browserLane(solo.filter((d) => d !== typedCard));
 
       const restBatches: string[][] = [];
       for (let i = 0; i < rest.length; i += BATCH_SIZE) {
@@ -595,11 +631,11 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
     [checkedResults, orderResults],
   );
   const uncertainList = useMemo(
-    () => checkedResults.filter((r) => r.uncertain && !r.sldBlocked && !r.provisional).sort(orderResults).slice(0, 10),
+    () => checkedResults.filter((r) => r.uncertain && !r.sldBlocked && !r.provisional).sort(orderResults),
     [checkedResults, orderResults],
   );
   const takenList = useMemo(
-    () => checkedResults.filter((r) => !r.available && (!r.uncertain || r.sldBlocked || r.provisional)).sort(orderResults).slice(0, 10),
+    () => checkedResults.filter((r) => !r.available && (!r.uncertain || r.sldBlocked || r.provisional)).sort(orderResults),
     [checkedResults, orderResults],
   );
   sectionsRef.current = { available: availableList, taken: takenList, layout: viewMode };
@@ -623,6 +659,50 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
     impressionPendingRef.current = false;
     trackSiteEvent("results_shown", shownOffers(availableList, (r) => cheapestRef.current.get(r.tld.extension)));
   }, [loading, results.length, stillChecking, availableList]);
+
+  const renderCards = (list: DomainResult[]) => (
+    <div className={viewMode === "compact" ? "list-surface rounded-xl border border-border overflow-hidden" : "space-y-3"}>
+      {list.map((r) => (
+        <DomainCard
+          key={r.domain}
+          result={r}
+          compact={viewMode === "compact"}
+          onRetry={retryDomain}
+          cheapest={cheapestByTld.get(r.tld.extension)}
+          favorited={favoritedSet.has(r.domain)}
+          onToggleFavorite={handleToggleFavorite}
+          onAction={handleCardAction}
+        />
+      ))}
+    </div>
+  );
+
+  /** The long secondary lists open short; the button says how many rows it holds back. */
+  const renderCollapsible = (id: "taken" | "uncertain", list: DomainResult[]) => {
+    const open = expanded.has(id);
+    return (
+      <>
+        {renderCards(open ? list : list.slice(0, COLLAPSED_ROWS))}
+        {list.length > COLLAPSED_ROWS && (
+          <div className="mt-4 text-center">
+            <Button
+              variant="outline"
+              aria-expanded={open}
+              onClick={() =>
+                setExpanded((prev) => {
+                  const next = new Set(prev);
+                  if (!next.delete(id)) next.add(id);
+                  return next;
+                })
+              }
+            >
+              {open ? "Show fewer" : `Show all ${list.length}`}
+            </Button>
+          </div>
+        )}
+      </>
+    );
+  };
 
   const searchBar = (
     <div className="flex w-full min-w-0 flex-1 items-center gap-0.5 rounded-[100px] border border-black/[0.08] bg-black/[0.04] focus-within:border-mint/60 dark:focus-within:border-mint/50 h-[60px] sm:h-20 pl-4 pr-4 sm:pl-5 sm:pr-6 [backdrop-filter:blur(64px)] dark:border-white/10 dark:bg-white/[0.05]">
@@ -724,15 +804,22 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             ? `${searchedLabel || query.trim()}: ${availableCount} available, ${takenCount} taken${uncertainCount > 0 ? `, ${uncertainCount} unverified` : ""}.${unsupportedTld ? ` .${unsupportedTld} is not an extension we check, so ${searchedLabel}.${unsupportedTld} was not looked up.` : ""}`
             : ""}
         </p>
-        {loading && (
-          <div className="flex flex-col items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="mt-3 text-sm text-muted-foreground">Searching domains...</p>
-          </div>
+        {!loading && parsed.problem && (
+          <p className="mt-8 text-center text-sm text-amber-700 dark:text-amber-400" role="status">
+            {PROBLEM_TEXT[parsed.problem]}
+          </p>
         )}
 
-        {!loading && results.length > 0 && (
-          <>
+        {results.length > 0 && (
+          // Between keystrokes the previous list stays where it is — inert, and
+          // dimmed only if the next one is slow to come — instead of flashing a
+          // spinner and rebuilding every card on each letter.
+          <div className={`transition-opacity duration-200 ${loading ? "pointer-events-none opacity-60 delay-150" : ""}`} aria-busy={loading}>
+            {parsed.rewritten && !loading && (
+              <p className="mt-8 text-center text-xs text-amber-700 dark:text-amber-400" role="status">
+                Only a–z, 0–9 and hyphens can be checked, so this is about <span className="font-semibold">{searchedLabel}</span>.
+              </p>
+            )}
             {/* The typed extension is not one we track: the counts below are about
                 the label alone, and the exact name the visitor asked for was never
                 checked. Saying so is the whole point — same amber as "unverified". */}
@@ -745,18 +832,16 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
             )}
 
             {/* Stats */}
-            <div className={`mb-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:gap-8 sm:text-base ${unsupportedTld ? "mt-3" : "mt-8"}`}>
-              <span className="text-muted-foreground"><span className="inline-block text-right tabular-nums text-lg font-extrabold sm:min-w-[2.5ch] text-foreground sm:text-2xl">{results.length}</span> found</span>
-              <span className="text-muted-foreground"><span className="inline-block text-right tabular-nums text-lg font-extrabold sm:min-w-[2.5ch] text-available sm:text-2xl">{availableCount}</span> available</span>
-              <span className="text-muted-foreground"><span className="inline-block text-right tabular-nums text-lg font-extrabold sm:min-w-[2.5ch] text-muted-foreground sm:text-2xl">{takenCount}</span> taken</span>
-              {uncertainCount > 0 && (
-                <span className="text-muted-foreground"><span className="inline-block text-right tabular-nums text-lg font-extrabold sm:min-w-[2.5ch] text-amber-700 dark:text-amber-400 sm:text-2xl">{uncertainCount}</span> unverified</span>
-              )}
-
+            <div className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:gap-8 sm:text-base ${unsupportedTld || parsed.rewritten ? "mt-3" : "mt-8"}`}>
+              <Count value={settledResults.length} label="checked" className="text-foreground" />
+              <Count value={availableCount} label="available" className="text-available" />
+              <Count value={takenCount} label="taken" className="text-muted-foreground" />
+              {uncertainCount > 0 && <Count value={uncertainCount} label="unverified" className="text-amber-700 dark:text-amber-400" />}
               {stopwatch !== "idle" && (
                 <LiveStopwatch startRef={typingStopRef} state={stopwatch} finalMs={firstAnswerMs} />
               )}
             </div>
+            <ResultsMeter available={availableCount} unverified={uncertainCount} taken={takenCount} total={results.length - hiddenByFilters} />
 
             {hiddenByFilters > 0 && (
               <p className="mb-4 text-center text-xs text-muted-foreground" role="status">
@@ -797,95 +882,32 @@ const DomainSearch = ({ selectedTlds, filters, onResetFilters, onHasResultsChang
                 </div>
               </div>
             )}
-            <div className={viewMode === "compact" ? "list-surface rounded-xl border border-border overflow-hidden" : "space-y-3"}>
-              {availableList.map((r) => (
-                  <DomainCard
-                      key={r.domain}
-                      result={r}
-                      compact={viewMode === "compact"}
-                      onRetry={retryDomain}
-                      cheapest={cheapestByTld.get(r.tld.extension)}
-                      favorited={favoritedSet.has(r.domain)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onAction={handleCardAction}
-                    />
-                ))}
-            </div>
+            {renderCards(availableList)}
 
             {/* Checking */}
             {stillChecking && (
               <>
-                <div className="mb-4 mt-8 flex items-center gap-2">
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                  <h2 className="text-lg font-bold text-foreground">Checking…</h2>
-                </div>
-                <div className={viewMode === "compact" ? "list-surface rounded-xl border border-border overflow-hidden" : "space-y-3"}>
-                  {checkingResults
-                    .slice(0, 20)
-                    .map((r) => (
-                      <DomainCard
-                      key={r.domain}
-                      result={r}
-                      compact={viewMode === "compact"}
-                      onRetry={retryDomain}
-                      cheapest={cheapestByTld.get(r.tld.extension)}
-                      favorited={favoritedSet.has(r.domain)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onAction={handleCardAction}
-                    />
-                    ))}
-                </div>
+                <SectionHeading icon={<Loader2 className="h-5 w-5 animate-spin text-primary" />} title="Checking…" count={checkingResults.length} />
+                {renderCards(checkingResults.slice(0, CHECKING_SHOWN))}
               </>
             )}
 
             {/* Uncertain — couldn't verify */}
             {uncertainCount > 0 && (
               <>
-                <div className="mb-4 mt-8 flex items-center gap-2">
-                  <AlertCircle className="h-5 w-5 text-amber-500" />
-                  <h2 className="text-lg font-bold text-foreground">Couldn't verify</h2>
-                </div>
-                <div className={viewMode === "compact" ? "list-surface rounded-xl border border-border overflow-hidden" : "space-y-3"}>
-                  {uncertainList.map((r) => (
-                      <DomainCard
-                      key={r.domain}
-                      result={r}
-                      compact={viewMode === "compact"}
-                      onRetry={retryDomain}
-                      cheapest={cheapestByTld.get(r.tld.extension)}
-                      favorited={favoritedSet.has(r.domain)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onAction={handleCardAction}
-                    />
-                    ))}
-                </div>
+                <SectionHeading icon={<AlertCircle className="h-5 w-5 text-amber-500" />} title="Couldn't verify" count={uncertainCount} />
+                {renderCollapsible("uncertain", uncertainList)}
               </>
             )}
 
             {/* Taken */}
             {takenCount > 0 && (
               <>
-                <div className="mb-4 mt-8 flex items-center gap-2">
-                  <X className="h-5 w-5 text-taken" />
-                  <h2 className="text-lg font-bold text-foreground">Taken Domains</h2>
-                </div>
-                <div className={viewMode === "compact" ? "list-surface rounded-xl border border-border overflow-hidden" : "space-y-3"}>
-                  {takenList.map((r) => (
-                      <DomainCard
-                      key={r.domain}
-                      result={r}
-                      compact={viewMode === "compact"}
-                      onRetry={retryDomain}
-                      cheapest={cheapestByTld.get(r.tld.extension)}
-                      favorited={favoritedSet.has(r.domain)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onAction={handleCardAction}
-                    />
-                    ))}
-                </div>
+                <SectionHeading icon={<X className="h-5 w-5 text-taken" />} title="Taken Domains" count={takenCount} />
+                {renderCollapsible("taken", takenList)}
               </>
             )}
-          </>
+          </div>
         )}
       </section>
       {/* One sign-in dialog for the whole list (the cards used to mount one each). */}
