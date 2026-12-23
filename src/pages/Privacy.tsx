@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
+import { REMOTE_MCP_URL } from "@/generated/remote-mcp";
 import { PageMain, PageHeader, Eyebrow, Section } from "@/components/PageKit";
 
-const UPDATED = "September 16, 2026";
+const UPDATED = "December 23, 2026";
 
 /** What is stored, keyed by the feature that stores it. Retention is stated per row so nothing is open-ended. */
 const records = [
@@ -47,9 +48,13 @@ const records = [
   },
   {
     feature: "API and site rate limiting",
-    data: "A request counter per IP address, in memory on the edge.",
-    why: "To keep the free tier fast for everyone (60 requests per minute).",
-    keep: "Minutes. Counters expire on their own and are never written to a database.",
+    data:
+      "Requests per minute from an IP address, counted in memory. For the API also the number of domains checked per day, kept under a hash of the address that changes every day — a number, never a name." +
+      (REMOTE_MCP_URL
+        ? " When Claude or ChatGPT connects to our hosted MCP server, the hash is made from the anonymized user ID ChatGPT sends or from a random ID we give the connection, and each of the two assistants has one more daily total for all its users together."
+        : ""),
+    why: "To keep the free tier fast for everyone (60 requests per minute, 5,000 domains per day).",
+    keep: "The per-minute counters: minutes. The daily numbers: 30 days, then a nightly job deletes them.",
   },
   {
     feature: "Preferences",
@@ -107,7 +112,7 @@ const Privacy = () => (
           <ul className="list-body">
             <li><span className="font-semibold text-foreground">Lovable</span> hosts and serves the site, and runs the visitor-analytics script described above; it receives the page address, referrer, user-agent, language and a time-zone country for every page view, and holds those readings under its own privacy policy.</li>
             <li><span className="font-semibold text-foreground">Supabase</span> (via Lovable Cloud) hosts the database, authentication and the availability functions. Like any web host, it keeps request logs that include the IP address of each request; nothing from those logs is copied into the tables above.</li>
-            <li><span className="font-semibold text-foreground">Cloudflare</span> serves the site and the API edge cache and provides DNS-over-HTTPS answers.</li>
+            <li><span className="font-semibold text-foreground">Cloudflare</span> serves the site and the API edge cache{REMOTE_MCP_URL && ", runs the hosted MCP server"} and provides DNS-over-HTTPS answers.</li>
             <li><span className="font-semibold text-foreground">Google</span> and <span className="font-semibold text-foreground">Apple</span> handle sign-in only if you choose them; they receive nothing from us beyond the sign-in request.</li>
             <li>Two directory badges in the footer (CodeTrendy, Sell With Boost) are images loaded from those sites, so they see the IP address that fetched them, as any image host does. They set no cookies here.</li>
             <li>Buy links open the registrar's own site. Today they carry no affiliate tag and no referrer, so the registrar is not told the visit came from DigMyName; the registrar's privacy policy applies from that point on. If that changes, this line changes with it.</li>

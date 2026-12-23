@@ -12,6 +12,8 @@
 //    at most 10 in 10 seconds (Cloudflare rule in front of api.digmyname.com),
 //    plus 5,000 domains / UTC day / IP counted in Postgres (../_shared/api-quota.ts),
 //    intentionally conservative to avoid impacting normal users.
+//  - The hosted MCP server (mcp/remote/) calls this function directly and names the
+//    person behind each request; people on one platform also share a daily pool.
 //  - Delegates availability checks to the existing `check-domains` function so logic stays in one place.
 //  - Returns minimal, stable JSON. No internal cache/source-chain details exposed.
 
@@ -20,8 +22,8 @@ import { checkDomains, isValidDomain, AGGREGATOR_UNRELIABLE_TLDS } from "../_sha
 import { isLikelyBlocked, provesDelegation, STALE_PRICE_MAX_DAYS } from "../_shared/availability-rules.ts";
 import { cheapestPerTld, type CheapestPrice, MAX_AGE_DOMAINS, publicPrice, searchTlds, validateTld } from "./rules.ts";
 import { createBudget } from "../_shared/rate-limit.ts";
-import { parseDomainCap, type QuotaVerdict, recordBlocked, recordInternal, spendQuota } from "../_shared/api-quota.ts";
-import { type Caller, resolveCaller } from "../_shared/trusted-caller.ts";
+import { chargeCaller, parseDomainCap, type Refusal } from "../_shared/api-quota.ts";
+import { type Caller, resolveCaller, VIA_HEADER } from "../_shared/trusted-caller.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -122,31 +124,30 @@ function rateCheck(ip: string): { ok: boolean; retryAfter: number; remaining: nu
 // DOMAINS. Logic and the honesty rules: ../_shared/api-quota.ts.
 const quotaClient = createClient(SUPABASE_URL, SERVICE_KEY);
 
-/** Charge a request's domains to its caller. Returns the refusing verdict when
- *  the caller is past the day's cap, otherwise `null`. Our own scheduled jobs
- *  are counted in their own row and never refused (../_shared/trusted-caller.ts). */
-async function chargeQuota(caller: Caller, domains: number): Promise<QuotaVerdict | null> {
-  if (caller.internal) {
-    await recordInternal(quotaClient, domains);
-    return null;
-  }
-  const quota = await spendQuota(quotaClient, caller.ip, domains);
-  if (!quota.over) return null;
-  await recordBlocked(quotaClient, caller.ip, domains);
-  return quota;
+/** Charge a request's domains to its caller, and to the platform pool the
+ *  caller draws on, if any. Returns the refusing verdict when either is past
+ *  the day's cap, otherwise `null`. Our own scheduled jobs are counted in their
+ *  own row and never refused (../_shared/trusted-caller.ts). */
+function chargeQuota(caller: Caller, domains: number): Promise<Refusal | null> {
+  return chargeCaller(quotaClient, caller, domains);
 }
 
 /** 429 body for a caller who has spent their day's domains. Says what the
  *  limit is, when it resets and how to ask for more — never a vague failure. */
-function quotaRefusal(cap: number, retryAfterSec: number, limitHeaders: Record<string, string>) {
+function quotaRefusal({ cap, retryAfterSec, pool }: Refusal, limitHeaders: Record<string, string>) {
   return json(
     {
       error: "daily_quota",
-      detail: `This IP has checked its ${cap} domains for today.`,
+      ...(pool ? { scope: "shared" } : {}),
+      detail: pool
+        ? `Everyone using DigMyName from the same assistant shares ${cap} domains a day, and today's are spent.`
+        : `This IP has checked its ${cap} domains for today.`,
       limit_domains_per_day: cap,
       retry_after_seconds: retryAfterSec,
       resets: "00:00 UTC",
-      hint: "Need more? Write to hello@digmyname.com — the API is free and we raise it for real use.",
+      hint: pool
+        ? "The allowance resets at 00:00 UTC. The npm package domain-check-skills-mcp has an allowance of its own."
+        : "Need more? Write to hello@digmyname.com — the API is free and we raise it for real use.",
     },
     429,
     { ...limitHeaders, "Retry-After": String(retryAfterSec), "X-RateLimit-Remaining": "0" },
@@ -532,7 +533,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }
     const fastQuota = await chargeQuota(caller, domains.length);
     if (fastQuota) {
-      return quotaRefusal(fastQuota.cap, fastQuota.retryAfterSec, { "X-RateLimit-Limit": String(FAST_LIMIT.maxRequests) });
+      return quotaRefusal(fastQuota, { "X-RateLimit-Limit": String(FAST_LIMIT.maxRequests) });
     }
     try {
       const results = await Promise.all(domains.map(async (domain) => ({ domain, ...(await fastStatus(domain)) })));
@@ -547,15 +548,21 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
-  const rl = rateCheck(ip);
+  // Tells the hosted MCP server that its key was accepted. Without it every
+  // person behind that server would be counted as one address, in silence.
+  const viaHeader: Record<string, string> = caller.via === "mcp" ? { [VIA_HEADER]: "mcp" } : {};
+
+  // A pool has no per-minute budget here: it is many people, and the hosted
+  // server already limits the burst of each of them and of the pool.
+  const rl = caller.unnamed ? { ok: true, retryAfter: 0, remaining: LIMIT } : rateCheck(ip);
   if (!rl.ok) {
     return json(
       { error: "rate_limited", limit: LIMIT, window_seconds: 60, retry_after_seconds: rl.retryAfter },
       429,
-      { "Retry-After": String(rl.retryAfter), "X-RateLimit-Remaining": "0" },
+      { ...viaHeader, "Retry-After": String(rl.retryAfter), "X-RateLimit-Remaining": "0" },
     );
   }
-  const rlHeaders = { "X-RateLimit-Remaining": String(rl.remaining) };
+  const rlHeaders = { ...viaHeader, "X-RateLimit-Remaining": String(rl.remaining) };
 
   // Domains this request will ask about — what the daily quota counts.
   // `/search` fans out over its TLD list, `/age` over its name list.
@@ -569,7 +576,7 @@ async function handleRequest(req: Request): Promise<Response> {
   if (askedDomains > 0) {
     const quota = await chargeQuota(caller, askedDomains);
     if (quota) {
-      return quotaRefusal(quota.cap, quota.retryAfterSec, { "X-RateLimit-Limit": String(LIMIT) });
+      return quotaRefusal(quota, { ...viaHeader, "X-RateLimit-Limit": String(LIMIT) });
     }
   }
 

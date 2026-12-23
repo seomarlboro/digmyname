@@ -47,4 +47,4 @@ Before editing any file that outsiders can see (this repo is public), check:
 
 - Publishing (site + edge functions) and npm publishes are done manually by the owner. Agents commit code; they do not assume a deploy has happened.
 - A git push does not deploy edge functions: only a Lovable build does. The frontend is deployed from Lovable as well.
-- npm publish for `mcp/` runs locally with npm's web-based login and 2FA prompt (`npm publish --provenance=false` under a terminal); before publishing keep `package.json`, `server.json` (two places), the `VERSION` constant in `src/index.ts` and `CHANGELOG.md` in sync.
+- npm publish for `mcp/` runs locally with npm's web-based login and 2FA prompt (`npm publish --provenance=false` under a terminal); before publishing keep `package.json`, `server.json` (two places), the `VERSION` constant in `src/server.ts` and `CHANGELOG.md` in sync.

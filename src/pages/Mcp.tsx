@@ -1,4 +1,5 @@
 import { MCP_VERSION } from "@/generated/mcp-version";
+import { REMOTE_MCP_URL } from "@/generated/remote-mcp";
 import RouteHead from "@/seo/RouteHead";
 import { Link } from "react-router-dom";
 import {
@@ -266,6 +267,35 @@ const Mcp = () => {
               ))}
             </div>
           </Section>
+
+          {/* Present only in a build during which the hosted server answered (scripts/remote-mcp-probe.ts). */}
+          {REMOTE_MCP_URL && (
+            <Section
+              title="Or connect by URL"
+              lede="For assistants on the web: the same four tools with the same answers, nothing to install and no sign-in."
+            >
+              <CodeBlock
+                tabs={[
+                  { label: "Server URL", language: "bash", code: REMOTE_MCP_URL },
+                  { label: "Claude Code", language: "bash", code: `claude mcp add --transport http domain-check ${REMOTE_MCP_URL}` },
+                ]}
+                onCopy={() => trackSiteEvent("mcp_copy", { target: "other" })}
+              />
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FeatureCard icon={Sparkles} title="Claude">
+                  Customize → Connectors → Add custom connector. Paste the URL and choose “No sign-in”.
+                </FeatureCard>
+                <FeatureCard icon={Bot} title="ChatGPT">
+                  Plugins → + → Add custom MCP server. Paste the URL and choose no authentication. OpenAI offers this
+                  to Business, Enterprise and Edu workspaces, on the web.
+                </FeatureCard>
+              </div>
+              <p className="mt-4 text-sm text-muted-foreground">
+                Limits: 10 requests in 10 seconds and 5,000 domains a day per caller. Everyone who connects through
+                Claude also shares 50,000 domains a day, and so does everyone on ChatGPT.
+              </p>
+            </Section>
+          )}
 
           <Section title="Then just ask" lede="Pick a question to see the call your assistant makes and the answer it reads.">
             <McpDemo />

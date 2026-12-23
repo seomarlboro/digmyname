@@ -30,3 +30,6 @@ dist-ssr
 
 # Supabase CLI scratch (project ref, CLI version)
 supabase/.temp/
+
+# wrangler dev state
+.wrangler/

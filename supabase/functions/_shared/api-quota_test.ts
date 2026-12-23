@@ -2,6 +2,8 @@
 // No network, no database: the policy is pure and the Supabase client is stubbed.
 import { assert, assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  chargeCaller,
+  dailyCaps,
   callerId,
   decide,
   DEFAULT_DAILY_DOMAIN_CAP,
@@ -138,4 +140,63 @@ Deno.test("no cap short-circuits before touching the database", async () => {
   const v = await spendQuota(stubClient(() => { called = true; return { data: null, error: null }; }), "ip", 99, Number.POSITIVE_INFINITY);
   assertEquals(v.over, false);
   assertEquals(called, false);
+});
+
+// ---------------------------------------------------------------------------
+// People behind a platform: their own cap and the pool they share (§16)
+// ---------------------------------------------------------------------------
+
+/** `api_quota_add` in memory. */
+function table() {
+  const rows = new Map<string, { domains: number; blocked: number }>();
+  return {
+    rows,
+    client: {
+      rpc: async (_fn: string, a: { p_caller: string; n_domains: number; n_blocked: number }) => {
+        const row = rows.get(a.p_caller) ?? { domains: 0, blocked: 0 };
+        row.domains += a.n_domains;
+        row.blocked += a.n_blocked;
+        rows.set(a.p_caller, row);
+        return { data: [{ domains: row.domains }], error: null };
+      },
+      // deno-lint-ignore no-explicit-any
+    } as any,
+  };
+}
+const chatgpt = (id: string) => ({ ip: `chatgpt:${id}`, via: "mcp", internal: false, pool: "chatgpt" }) as const;
+
+Deno.test("one ChatGPT user's cap is theirs alone, and running into it leaves the pool to the others", async () => {
+  const { rows, client } = table();
+  const caps = { caller: 10, pool: 1000 };
+  assertEquals(await chargeCaller(client, chatgpt("alice"), 10, caps), null);
+  for (let i = 0; i < 5; i++) assertEquals((await chargeCaller(client, chatgpt("alice"), 10, caps))?.pool, undefined);
+  assertEquals(await chargeCaller(client, chatgpt("bob"), 10, caps), null);
+  assertEquals(rows.get("pool:chatgpt"), { domains: 20, blocked: 0 });
+});
+
+Deno.test("new ids from one platform end at its pool; other platforms and addresses go on", async () => {
+  const { rows, client } = table();
+  const caps = { caller: 10, pool: 50 };
+  for (let i = 0; i < 5; i++) assertEquals(await chargeCaller(client, chatgpt(`minted-${i}`), 10, caps), null);
+  const refusal = await chargeCaller(client, chatgpt("minted-6"), 10, caps);
+  assertEquals([refusal?.over, refusal?.pool, refusal?.cap], [true, "chatgpt", 50]);
+  assertEquals(rows.get("pool:chatgpt")?.blocked, 10);
+  assertEquals(await chargeCaller(client, { ip: "pool:claude", via: "mcp", internal: false, pool: "claude", unnamed: true }, 10, caps), null);
+  assertEquals(await chargeCaller(client, { ip: "203.0.113.9", via: "edge", internal: false }, 10, caps), null);
+});
+
+Deno.test("a person is stored as a day-scoped hash, a pool by its name", async () => {
+  const { rows, client } = table();
+  await chargeCaller(client, chatgpt("alice"), 1, { caller: 10, pool: 50 });
+  const keys = [...rows.keys()];
+  assertEquals(keys.length, 2);
+  assert(/^[0-9a-f]{16}$/.test(keys[0]));
+  assertEquals(keys[1], "pool:chatgpt");
+});
+
+Deno.test("the ceilings come from the environment, and 0 closes everything", () => {
+  const env = (v: Record<string, string>) => (n: string) => v[n];
+  assertEquals(dailyCaps(env({})), { caller: 5000, pool: 50_000 });
+  assertEquals(dailyCaps(env({ API_DAILY_POOL_CAP: "70000" })), { caller: 5000, pool: 70_000 });
+  assertEquals(dailyCaps(env({ API_DAILY_DOMAIN_CAP: "0" })), { caller: 0, pool: 0 });
 });

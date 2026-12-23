@@ -196,7 +196,7 @@ describe("MCP package", () => {
     const { version } = JSON.parse(read("package.json"));
     const manifest = JSON.parse(read("server.json"));
     expect([manifest.version, manifest.packages[0].version]).toEqual([version, version]);
-    expect(read("src/index.ts")).toContain(`const VERSION = "${version}"`);
+    expect(read("src/server.ts")).toContain(`const VERSION = "${version}"`);
     expect(read("CHANGELOG.md")).toContain(`## [${version}]`);
   });
 });

@@ -149,9 +149,42 @@ Deno.test("the environment can rotate a digest; a malformed override is ignored"
   assertEquals(trustedDigests((n) => (n === "EDGE_KEY_SHA256" ? good.toUpperCase() : undefined)), {
     edge: good,
     internal: INTERNAL_KEY_SHA256,
+    mcp: "",
   });
-  assertEquals(trustedDigests(() => "not-a-digest"), { edge: EDGE_KEY_SHA256, internal: INTERNAL_KEY_SHA256 });
-  assertEquals(trustedDigests(() => ""), { edge: EDGE_KEY_SHA256, internal: INTERNAL_KEY_SHA256 });
+  assertEquals(trustedDigests(() => "not-a-digest"), { edge: EDGE_KEY_SHA256, internal: INTERNAL_KEY_SHA256, mcp: "" });
+  assertEquals(trustedDigests(() => ""), { edge: EDGE_KEY_SHA256, internal: INTERNAL_KEY_SHA256, mcp: "" });
+});
+
+// ---------------------------------------------------------------------------
+// The hosted MCP server (§16): it names people, not only addresses
+// ---------------------------------------------------------------------------
+
+const MCP_KEY = "test-mcp-key";
+const withMcp = { ...digests, mcp: await sha256Hex(MCP_KEY) };
+const viaMcp = (headers: Record<string, string>, key = MCP_KEY) =>
+  request({ "x-forwarded-for": WORKER_EGRESS, "x-dmn-mcp-key": key, ...headers });
+
+Deno.test("the hosted server's callers are charged as it names them, with their platform's pool", async () => {
+  assertEquals(await resolveCaller(viaMcp({ "x-dmn-mcp-caller": "203.0.113.9" }), "anon", withMcp), {
+    ip: "203.0.113.9", via: "mcp", internal: false,
+  });
+  assertEquals(await resolveCaller(viaMcp({ "x-dmn-mcp-caller": "chatgpt:abcdefgh12345678", "x-dmn-mcp-pool": "chatgpt" }), "anon", withMcp), {
+    ip: "chatgpt:abcdefgh12345678", via: "mcp", internal: false, pool: "chatgpt",
+  });
+  assertEquals(await resolveCaller(viaMcp({ "x-dmn-mcp-pool": "claude" }), "anon", withMcp), {
+    ip: "pool:claude", via: "mcp", internal: false, pool: "claude", unnamed: true,
+  });
+});
+
+Deno.test("nobody names a caller without the key, with a malformed name, or before the key is configured", async () => {
+  const direct = { ip: WORKER_EGRESS, via: "direct", internal: false } as const;
+  const named = { "x-dmn-mcp-caller": "chatgpt:abcdefgh12345678", "x-dmn-mcp-pool": "chatgpt" };
+  assertEquals(await resolveCaller(viaMcp(named, "guess"), "anon", withMcp), direct);
+  assertEquals(await resolveCaller(viaMcp(named), "anon", digests), direct);
+  assertEquals(await resolveCaller(viaMcp(named), "anon", { ...digests, mcp: "" }), direct);
+  // A platform id without its pool would escape the pool.
+  assertEquals(await resolveCaller(viaMcp({ "x-dmn-mcp-caller": named["x-dmn-mcp-caller"] }), "anon", withMcp), direct);
+  assertEquals(await resolveCaller(viaMcp({ "x-dmn-mcp-caller": "not an id" }), "anon", withMcp), direct);
 });
 
 Deno.test("sha256Hex matches a known vector; sameDigest is exact", async () => {

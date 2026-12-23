@@ -44,18 +44,26 @@
 // generic failure, and never a wrong availability verdict.
 // ============================================================================
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { ipv6Groups } from "./trusted-caller.ts";
+import { type Caller, quotaSubject } from "./trusted-caller.ts";
+
+export { quotaSubject };
 
 /** Domains one caller may ask about per UTC day when the env var is unset.
  *  5,000 is ~100× a heavy human day on the site (a full search is 51 domains)
  *  and ~6 % of what the 2026-10-04 scraper took. */
 export const DEFAULT_DAILY_DOMAIN_CAP = 5000;
 
+/** Domains all users of one platform (claude.ai, ChatGPT) may ask about per UTC
+ *  day through the hosted MCP server: ten personal allowances. A platform's
+ *  user ids cannot be verified by us, so this is the ceiling that holds when
+ *  someone mints new ones (§16). `API_DAILY_POOL_CAP` overrides it. */
+export const DEFAULT_DAILY_POOL_CAP = 50_000;
+
 /** `API_DAILY_DOMAIN_CAP` → domains per day. `off`/`unlimited` (or an
  *  unparsable value) means no ceiling; `0` means the API answers nothing, which
  *  is a valid emergency setting. */
-export function parseDomainCap(raw = safeEnv("API_DAILY_DOMAIN_CAP")): number {
-  if (raw === undefined || raw === "") return DEFAULT_DAILY_DOMAIN_CAP;
+export function parseDomainCap(raw = safeEnv("API_DAILY_DOMAIN_CAP"), unset = DEFAULT_DAILY_DOMAIN_CAP): number {
+  if (raw === undefined || raw === "") return unset;
   const v = raw.trim().toLowerCase();
   if (v === "off" || v === "unlimited") return Number.POSITIVE_INFINITY;
   const n = Number(v);
@@ -78,22 +86,6 @@ export function secondsUntilReset(now = new Date()): number {
 /** The row our own scheduled jobs are counted in. Not a hash on purpose: it is
  *  not a visitor, and the row should be readable at a glance. */
 export const INTERNAL_CALLER = "internal";
-
-/**
- * What an address is counted as. IPv4 is counted as itself. IPv6 is counted by
- * its /64 — the block a network hands to one subscriber — because a per-address
- * count would give anyone holding a /64 2^64 separate allowances. An IPv4
- * address written in IPv6 form (`::ffff:203.0.113.9`) is the IPv4 address.
- * Anything that is not an address is counted as the text it is.
- */
-export function quotaSubject(ip: string): string {
-  const g = ipv6Groups(ip);
-  if (!g) return ip.trim();
-  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
-    return `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
-  }
-  return `${g.slice(0, 4).map((n) => n.toString(16)).join(":")}::/64`;
-}
 
 /**
  * Stable, non-reversible caller id: sha256(day + salt + ip), first 16 hex
@@ -163,10 +155,26 @@ export async function spendQuota(
   cap = parseDomainCap(),
   now = new Date(),
 ): Promise<QuotaVerdict> {
+  return await spendRow(supabase, () => callerId(quotaSubject(ip), utcDay(now)), domains, cap, now);
+}
+
+/** The row a platform's shared allowance is counted in. Readable on purpose,
+ *  like `internal`: it is a platform, not a visitor. */
+export function poolRow(pool: string): string {
+  return `pool:${pool}`;
+}
+
+async function spendRow(
+  supabase: SupabaseClient,
+  row: () => string | Promise<string>,
+  domains: number,
+  cap: number,
+  now: Date,
+): Promise<QuotaVerdict> {
   if (!Number.isFinite(cap)) return decide(0, cap, now);
   const n = Math.max(1, Math.floor(domains));
   try {
-    const caller = await callerId(quotaSubject(ip), utcDay(now));
+    const caller = await row();
     const { data, error } = await supabase.rpc("api_quota_add", {
       p_caller: caller,
       n_domains: n,
@@ -178,8 +186,8 @@ export async function spendQuota(
       else console.warn("api quota: table not deployed yet — cap not enforced");
       return { over: false, spent: -1, cap, remaining: Number.POSITIVE_INFINITY, retryAfterSec: 0 };
     }
-    const row = Array.isArray(data) ? data[0] : data;
-    const spent = typeof row?.domains === "number" ? row.domains : 0;
+    const total = Array.isArray(data) ? data[0] : data;
+    const spent = typeof total?.domains === "number" ? total.domains : 0;
     return decide(spent, cap, now);
   } catch (e) {
     console.warn(`api quota: count threw (${e instanceof Error ? e.message : String(e)}) — serving anyway`);
@@ -195,8 +203,12 @@ export async function recordBlocked(
   domains: number,
   now = new Date(),
 ): Promise<void> {
+  await recordBlockedRow(supabase, () => callerId(quotaSubject(ip), utcDay(now)), domains);
+}
+
+async function recordBlockedRow(supabase: SupabaseClient, row: () => string | Promise<string>, domains: number): Promise<void> {
   try {
-    const caller = await callerId(quotaSubject(ip), utcDay(now));
+    const caller = await row();
     await supabase.rpc("api_quota_add", {
       p_caller: caller,
       n_domains: 0,
@@ -222,6 +234,51 @@ export async function recordInternal(supabase: SupabaseClient, domains: number):
   } catch {
     // statistics only
   }
+}
+
+/** Both ceilings from the environment. `API_DAILY_DOMAIN_CAP=0` is the "answer
+ *  nothing" emergency setting, so it closes the pools as well. */
+export function dailyCaps(env: (name: string) => string | undefined = safeEnv): { caller: number; pool: number } {
+  const caller = parseDomainCap(env("API_DAILY_DOMAIN_CAP") ?? "");
+  return { caller, pool: caller === 0 ? 0 : parseDomainCap(env("API_DAILY_POOL_CAP") ?? "", DEFAULT_DAILY_POOL_CAP) };
+}
+
+/** A refusal, and whose allowance ran out. */
+export interface Refusal extends QuotaVerdict {
+  pool?: string;
+}
+
+/**
+ * Charge a request's domains to everyone who pays for it. Returns the refusal,
+ * or `null` when the request may be served.
+ *
+ * The person comes first and the pool second, one after the other: a caller
+ * past their own cap must not go on emptying the allowance they share.
+ */
+export async function chargeCaller(
+  supabase: SupabaseClient,
+  caller: Caller,
+  domains: number,
+  caps = dailyCaps(),
+  now = new Date(),
+): Promise<Refusal | null> {
+  if (caller.internal) {
+    await recordInternal(supabase, domains);
+    return null;
+  }
+  if (!caller.unnamed) {
+    const own = await spendQuota(supabase, caller.ip, domains, caps.caller, now);
+    if (own.over) {
+      await recordBlocked(supabase, caller.ip, domains, now);
+      return own;
+    }
+  }
+  const { pool } = caller;
+  if (!pool) return null;
+  const shared = await spendRow(supabase, () => poolRow(pool), domains, caps.pool, now);
+  if (!shared.over) return null;
+  await recordBlockedRow(supabase, () => poolRow(pool), domains);
+  return { ...shared, pool };
 }
 
 /** `Deno.env.get` without requiring the permission (tests, node tooling). */

@@ -19,6 +19,10 @@
 //     to the origin directly and invents the header is charged to the address
 //     the platform reports, exactly as before — a client-supplied address must
 //     never choose its own quota bucket (CWE-348).
+//   • The hosted MCP server (`mcp/remote/`) is a second Worker with a key of its
+//     own, `x-dmn-mcp-key`. Behind one address of claude.ai or ChatGPT there
+//     are many people, so it names a caller, not only an address, and a pool
+//     that everyone on that platform draws on (§16).
 //   • Our own scheduled traffic sends `x-dmn-internal-key`. It is counted (so
 //     we can see what our own jobs cost) but never capped: a product that
 //     refuses its own cache warmer has only limited itself.
@@ -27,7 +31,9 @@
 // themselves live only where they are used (a Worker secret, the database
 // vault) and the code holds their SHA-256. Each key is 256 random bits, so the
 // digest gives away nothing that helps find it. To rotate without a deploy, set
-// `EDGE_KEY_SHA256` / `INTERNAL_KEY_SHA256` in the edge environment.
+// `EDGE_KEY_SHA256` / `INTERNAL_KEY_SHA256` in the edge environment. The hosted
+// MCP server's digest has no constant: until `MCP_KEY_SHA256` is set there,
+// nobody can name a caller that way.
 //
 // No remote imports, no Deno globals at load time — unit-tested by
 // `trusted-caller_test.ts`.
@@ -43,22 +49,38 @@ export const INTERNAL_KEY_SHA256 = "407fd4a51dd7a0e3208d071cc8a693e1be68b3afa545
 export const EDGE_KEY_HEADER = "x-dmn-edge-key";
 export const EDGE_CLIENT_IP_HEADER = "x-dmn-client-ip";
 export const INTERNAL_KEY_HEADER = "x-dmn-internal-key";
+export const MCP_KEY_HEADER = "x-dmn-mcp-key";
+/** Whom the hosted MCP server charges: an address, or `<platform>:<opaque id>`. */
+export const MCP_CALLER_HEADER = "x-dmn-mcp-caller";
+/** The platform whose shared allowance the request also draws on. */
+export const MCP_POOL_HEADER = "x-dmn-mcp-pool";
+/** Answered to the hosted MCP server so that it can tell its key was accepted. */
+export const VIA_HEADER = "x-dmn-via";
+
+const MCP_CALLER_RE = /^[a-z]+:[A-Za-z0-9_-]{8,64}$/;
+const MCP_POOL_RE = /^[a-z]{1,20}$/;
 
 /** A presented key longer than this is not one of ours; do not hash it. */
 const MAX_KEY_LENGTH = 256;
 
 export interface Caller {
-  /** The address the request is charged to. */
+  /** The address the request is charged to (for a platform's user, an opaque id). */
   ip: string;
-  /** `edge`: the Worker vouched for `ip`. `direct`: the platform reported it. */
-  via: "edge" | "direct";
+  /** `edge` and `mcp`: our Worker vouched for `ip`. `direct`: the platform reported it. */
+  via: "edge" | "mcp" | "direct";
   /** Our own scheduled traffic — counted, never capped. */
   internal: boolean;
+  /** Set for people who reach us through a platform's own servers: the shared allowance they draw on. */
+  pool?: string;
+  /** The platform sent nothing that tells its users apart: only the pool can be charged. */
+  unnamed?: boolean;
 }
 
 export interface TrustedDigests {
   edge: string;
   internal: string;
+  /** Empty until configured, and an empty digest matches no key. */
+  mcp?: string;
 }
 
 /** The digests in force: the environment's when set (rotation without a
@@ -68,6 +90,7 @@ export function trustedDigests(env: (name: string) => string | undefined = safeE
   return {
     edge: digestOr(env("EDGE_KEY_SHA256"), EDGE_KEY_SHA256),
     internal: digestOr(env("INTERNAL_KEY_SHA256"), INTERNAL_KEY_SHA256),
+    mcp: digestOr(env("MCP_KEY_SHA256"), ""),
   };
 }
 
@@ -96,7 +119,7 @@ async function presents(req: Request, header: string, digest: string): Promise<b
   return sameDigest(await sha256Hex(key), digest);
 }
 
-function ipv4Octets(text: string): number[] | null {
+export function ipv4Octets(text: string): number[] | null {
   const parts = text.split(".");
   if (parts.length !== 4) return null;
   const octets: number[] = [];
@@ -154,12 +177,30 @@ export function isIpLiteral(text: string): boolean {
 }
 
 /**
+ * What an address is counted as. IPv4 is counted as itself. IPv6 is counted by
+ * its /64 — the block a network hands to one subscriber — because a per-address
+ * count would give anyone holding a /64 2^64 separate allowances. An IPv4
+ * address written in IPv6 form (`::ffff:203.0.113.9`) is the IPv4 address.
+ * Anything that is not an address is counted as the text it is.
+ */
+export function quotaSubject(ip: string): string {
+  const g = ipv6Groups(ip);
+  if (!g) return ip.trim();
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+    return `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
+  }
+  return `${g.slice(0, 4).map((n) => n.toString(16)).join(":")}::/64`;
+}
+
+/**
  * Resolve who a request is charged to.
  *
  *  1. A request carrying the edge key and a well-formed address is charged to
  *     that address (the visitor behind the Worker).
  *  2. Anything else is charged to the address the platform reports, as before.
- *  3. A request carrying the internal key is flagged `internal`, whichever way
+ *  3. A request carrying the hosted MCP server's key is charged to the caller
+ *     and the pool it names; with a malformed name it falls through to 2.
+ *  4. A request carrying the internal key is flagged `internal`, whichever way
  *     it arrived.
  */
 export async function resolveCaller(
@@ -172,6 +213,15 @@ export async function resolveCaller(
   const claimed = req.headers.get(EDGE_CLIENT_IP_HEADER)?.trim() ?? "";
   if (claimed && isIpLiteral(claimed) && await presents(req, EDGE_KEY_HEADER, digests.edge)) {
     return { ip: claimed, via: "edge", internal };
+  }
+
+  if (digests.mcp && await presents(req, MCP_KEY_HEADER, digests.mcp)) {
+    const named = req.headers.get(MCP_CALLER_HEADER)?.trim() ?? "";
+    const pool = req.headers.get(MCP_POOL_HEADER)?.trim() ?? "";
+    const poolOk = MCP_POOL_RE.test(pool);
+    if (!pool && isIpLiteral(named)) return { ip: named, via: "mcp", internal: false };
+    if (poolOk && MCP_CALLER_RE.test(named)) return { ip: named, via: "mcp", internal: false, pool };
+    if (poolOk && !named) return { ip: `pool:${pool}`, via: "mcp", internal: false, pool, unnamed: true };
   }
   return { ip: clientIpOf(req, fallback), via: "direct", internal };
 }

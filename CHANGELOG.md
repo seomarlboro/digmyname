@@ -2,6 +2,20 @@
 
 All notable changes to DigMyName.
 
+## 2026-12-23 — A hosted MCP server for claude.ai and ChatGPT (built, not deployed yet)
+
+### Added
+- **MCP over Streamable HTTP** (`mcp/remote/`, a Cloudflare Worker), for clients that connect by URL instead of running `npx`. The same four tools: both servers run one `mcp/src/server.ts`, and a test compares the Worker's answers with the built npm package word for word.
+- **Limits count people, not the platform's address.** ChatGPT users are told apart by the anonymized id OpenAI sends, Claude connections by a signed session id, everyone else by address. An id is believed only from the platform's published addresses. Per caller: 10 requests in 10 seconds and 5,000 domains a day; per platform, all its users together: 100 and 50,000.
+- API: a caller named by the hosted server is accepted only with its key (`MCP_KEY_SHA256`; unset means nobody is). The new `API_DAILY_POOL_CAP` sets the platform's daily total.
+- `/mcp` offers the address only in a build during which the hosted server answered a real question; until then the page does not mention it.
+
+### Fixed
+- `/privacy` said request counters never reach a database. The API's daily count per hashed address has been in one since October (30 days, no names); the page now says so.
+
+### Not verified yet
+- Nothing is deployed: a real connection from claude.ai and ChatGPT, and Cloudflare's rate limiting binding under load, are untested. Steps and open questions: architecture doc §16.
+
 ## 2026-12-23 — Prices of all six registrars, search logic, MCP 1.3.0, first-load weight, inner pages (edge + frontend + npm)
 
 ### Fixed: prices

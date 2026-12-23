@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -47,3 +47,42 @@ describe("Mcp page", () => {
   });
 });
 
+describe("the hosted server on /mcp", () => {
+  afterEach(() => {
+    vi.doUnmock("@/generated/remote-mcp");
+    vi.resetModules();
+  });
+
+  const pageWith = async (url: string | null) => {
+    vi.resetModules();
+    vi.doMock("@/generated/remote-mcp", () => ({ REMOTE_MCP_URL: url }));
+    const [{ default: Page }, { MemoryRouter: Router }, { HelmetProvider: Helmet }, query] = await Promise.all([
+      import("./Mcp"),
+      import("react-router-dom"),
+      import("react-helmet-async"),
+      import("@tanstack/react-query"),
+    ]);
+    const { container } = render(
+      <query.QueryClientProvider client={new query.QueryClient()}>
+        <Helmet>
+          <Router initialEntries={["/mcp"]}>
+            <Page />
+          </Router>
+        </Helmet>
+      </query.QueryClientProvider>,
+    );
+    return container.textContent ?? "";
+  };
+
+  it("is not mentioned while it does not answer", async () => {
+    const text = await pageWith(null);
+    expect(text).toContain("inside every LLM");
+    expect(text).not.toMatch(/mcp\.digmyname\.com|connect by URL/i);
+  });
+
+  it("is offered by its address once it does", async () => {
+    const text = await pageWith("https://mcp.digmyname.com/mcp");
+    expect(text).toContain("Or connect by URL");
+    expect(text).toContain("https://mcp.digmyname.com/mcp");
+  });
+});

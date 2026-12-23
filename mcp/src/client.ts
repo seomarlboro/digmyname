@@ -23,6 +23,8 @@ export class ApiError extends Error {
 export interface ClientOptions {
   baseUrl: string;
   userAgent: string;
+  /** Who the API counts, as refusals name them: this process's address, or one user of a hosted server. */
+  countedAs?: string;
   cacheTtlMs?: number;
   maxRetries?: number;
   /** Per-attempt hang-guard. */
@@ -59,9 +61,9 @@ export function isUnsettled(data: unknown): boolean {
 }
 
 /** What the API or the edge said, in words an agent can act on. */
-async function errorFrom(res: Response): Promise<ApiError> {
+async function errorFrom(res: Response, countedAs: string): Promise<ApiError> {
   const text = await res.text().catch(() => "");
-  let body: { error?: string; hint?: string; message?: string } = {};
+  let body: { error?: string; hint?: string; message?: string; detail?: string; scope?: string } = {};
   try {
     body = JSON.parse(text);
   } catch {
@@ -71,16 +73,21 @@ async function errorFrom(res: Response): Promise<ApiError> {
   const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined;
 
   if (res.status === 429) {
+    if (body.scope === "shared") {
+      // An allowance many people draw on: its owner says what is spent and what to do.
+      const daily = body.error === "daily_quota";
+      return new ApiError(`${body.detail ?? "A shared limit is reached."} ${body.hint ?? ""}`.trim(), 429, false, daily ? undefined : retryAfterMs);
+    }
     if (body.error === "daily_quota") {
       return new ApiError(
-        "Daily limit reached: 5,000 domains per IP address per UTC day. It resets at midnight UTC. Need more? hello@digmyname.com",
+        `Daily limit reached: 5,000 domains per ${countedAs} per UTC day. It resets at midnight UTC. Need more? hello@digmyname.com`,
         429,
         false,
       );
     }
     const wait = Math.ceil((retryAfterMs ?? 10_000) / 1000);
     return new ApiError(
-      `Too many requests from this IP address (limit: 10 per 10 seconds, 60 per minute). Try again in ${wait} s.`,
+      `Too many requests from this ${countedAs} (limit: 10 per 10 seconds, 60 per minute). Try again in ${wait} s.`,
       429,
       false,
       retryAfterMs ?? 10_000,
@@ -95,6 +102,7 @@ export function createClient(options: ClientOptions) {
   const {
     baseUrl,
     userAgent,
+    countedAs = "IP address",
     cacheTtlMs = 30_000,
     maxRetries = 2,
     requestTimeoutMs = 1700,
@@ -151,7 +159,7 @@ export function createClient(options: ClientOptions) {
           : `Could not reach DigMyName: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    if (!res.ok) throw await errorFrom(res);
+    if (!res.ok) throw await errorFrom(res, countedAs);
     return res.json();
   }
 

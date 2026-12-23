@@ -125,7 +125,7 @@ Releases are published from a maintainer's machine:
 
 ```bash
 cd mcp
-# bump the version in package.json, server.json (two places) and the VERSION constant in src/index.ts; add a CHANGELOG entry
+# bump the version in package.json, server.json (two places) and the VERSION constant in src/server.ts; add a CHANGELOG entry
 npm run build
 npm publish --provenance=false   # npm asks you to confirm in the browser (web-based 2FA)
 ```

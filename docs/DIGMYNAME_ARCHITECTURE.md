@@ -22,6 +22,7 @@ It ships three surfaces: the **website**, a free **no-auth JSON API** (for scrip
 | Database | Supabase Postgres + RLS | same project |
 | Edge cache | Cloudflare Worker (60s TTL) | api.digmyname.com fronts the Supabase functions |
 | MCP package | domain-check-skills-mcp (npm, stdio) | published from mcp/ subfolder |
+| Hosted MCP server | Cloudflare Worker, Streamable HTTP (§16; built 2026-12-23, not deployed yet) | mcp/remote/, will answer at mcp.digmyname.com/mcp |
 
 **Repos:** github.com/seomarlboro/digmyname — main, Lovable-managed. A direct git push lands code but deploys NOTHING: edge functions deploy only through a Lovable build (send a "redeploy only" message naming the function), the frontend through Lovable's deploy. Verified 2026-08-12 and again 2026-09-10. GitHub username is canonically lowercase `seomarlboro` — directory scanners 404 on the capitalized form.
 
@@ -180,7 +181,7 @@ Canon (verified 2026-09-11): 6 registrars, 3 signals, 53 tracked TLDs ("50+"), 6
 ## 8. Deploy & verification workflow
 
 - Code lands on GitHub main either through the Lovable agent or a direct push. **Nothing deploys on push:** edge functions deploy only through a Lovable build (a "redeploy only" message naming the function, ~0.5 credit), the frontend through Lovable's deploy_project. Lovable's `send_message` may time out while the build still completes — check `list_messages`.
-- npm publish is manual, from a maintainer's machine: `cd mcp` (package.json name domain-check-skills-mcp, NOT the root vite_react_shadcn_ts); sync the version in package.json, server.json (two places), the `VERSION` constant in src/index.ts and CHANGELOG.md; `npm run build`; `npm login --auth-type=web` (browser login, no password in the terminal); `npm publish --provenance=false` under a real terminal — npm 11 then prints a `npmjs.com/auth/cli/…` link for the 2FA confirmation in the browser (no authenticator code needed). The tag-triggered CI workflow has never run (no NPM_TOKEN). The site reads the published version from the npm registry at build time.
+- npm publish is manual, from a maintainer's machine: `cd mcp` (package.json name domain-check-skills-mcp, NOT the root vite_react_shadcn_ts); sync the version in package.json, server.json (two places), the `VERSION` constant in src/server.ts and CHANGELOG.md; `npm run build`; `npm login --auth-type=web` (browser login, no password in the terminal); `npm publish --provenance=false` under a real terminal — npm 11 then prints a `npmjs.com/auth/cli/…` link for the 2FA confirmation in the browser (no authenticator code needed). The tag-triggered CI workflow has never run (no NPM_TOKEN). The site reads the published version from the npm registry at build time.
 - **Prerendered price pages go stale between deploys** (§5, `/tld`). Lovable documents no deploy hook, publish API or publish-on-push (checked 2026-09-15: publishing is the Publish button or asking the Lovable agent, i.e. `deploy_project`). So a fully automatic "prices refreshed → site rebuilt" loop is not possible on the current host. Options, none implemented:
   1. **Now, no host change (recommended):** after the Sunday price run, a maintainer (or an agent session) runs `npx tsx scripts/generate-tld-prices.ts`; if `src/generated/tld-prices.json` changed, commit + push and publish via `deploy_project`. A scheduled GitHub Action could do the regenerate-and-commit half (Monday 05:00 UTC, commit only on diff) — publishing stays a manual click.
   2. **Automatic, needs a host change:** move the static frontend to a host with deploy hooks (Cloudflare Pages or Vercel), and have `fetch-registrar-prices` POST the hook URL (stored as an edge secret) at the end of a run that changed rows. This conflicts with the current DNS-only-to-Lovable setup (CLAUDE.md guardrail), so it is the owner's decision.
@@ -193,6 +194,7 @@ Canon (verified 2026-09-11): 6 registrars, 3 signals, 53 tracked TLDs ("50+"), 6
 
 - **1.3.0 is ready in `mcp/` and not on npm yet (2026-12-23); npm serves 1.2.12.** The edge rule in front of `api.digmyname.com` refuses the 11th request in 10 seconds (429, `Retry-After: 10`), so the client starts at most 8 per 10 seconds and waits out a refusal once (`mcp/src/client.ts`).
 - The Claude Skill (`skill/`) and the Custom GPT files (`gpt/`) live in this repository since 2026-12-23. The older copies in the `domain-check-skills` repository call routes that no longer exist. `agent-files.test.ts` ties both to the API's routes and fields.
+- The hosted server for claude.ai and ChatGPT is built and tested, not deployed (2026-12-23, §16).
 
 - Official MCP Registry: live.
 - Glama: approved — Tool Definition Quality A, Server Coherence A (the two weighted score components). Profile completion 83% (structural ceiling: "No recent usage" needs real traffic through Glama infra, can't be hand-fixed).
@@ -250,7 +252,7 @@ Open (owner decides, all low priority):
 - Per-IP rate limiters are in-memory per isolate, and isolates are not reused — measured 2026-09-08: 66+ check-domains requests from one IP inside a minute, zero 429s. They only bite if the platform starts reusing isolates, so since 2026-09-10 they are sized so that day cannot break the site: `_shared/rate-limit.ts` (tested) counts DOMAINS with a request cap on top — check-domains 4000 domains + 600 requests / min / IP (an all-TLD search is 16 requests / 51 domains today, 306 with AI variations), `/fast` has its own 10 000 domains + 1200 requests / min budget, and the documented 60 req/min stays for the API endpoints. A working shared-store limiter is still an open item if abuse ever matters.
 
 Parked / future:
-- Hosted SSE/Streamable-HTTP MCP endpoint for native Claude/ChatGPT connectors (needs OAuth 2.1).
+- ~~Hosted Streamable HTTP MCP endpoint for Claude and ChatGPT connectors~~ — built 2026-12-23, awaits a deploy (§16). It needs no OAuth: both accept a server without sign-in.
 - Deno Deploy migration as the cold-start fix (code is already Deno; $0 free tier). Not yet — cold-start self-resolves with traffic.
 - Refero design-system pass (next major track): a single unified design system across all non-homepage pages (Api/Mcp/HowItWorks/Speed/Pricing) — modern info presentation, tables where they fit, animations, blur, interactivity. Built from Refero PRO references (Wise provider-comparison-table, Parallel per-section pricing). Sequencing rule: do the design pass only AFTER the functional/visual backlog is stable, so the rework isn't invalidated by later changes.
 
@@ -452,3 +454,64 @@ What is in place now (`_shared/trusted-caller.ts`, tests in `trusted-caller_test
 If the Worker ever stops sending the two headers (secret removed, code replaced), nothing breaks loudly: the edge quietly becomes one caller again and the cap trips within a day. The monitor's failure line now names the refusal — `HTTP 429 (daily_quota)` on every reference name is this.
 
 **The layer in front.** A Cloudflare rate limiting rule on `api.digmyname.com` (free plan: one rule, 10-second window, block) refuses more than 10 requests / 10 s from one IP before the request reaches a Worker — so a flood costs no Worker invocations at all. It throttles a single address; the quota above is what survives an address changing.
+
+## 16. The hosted MCP server (built 2026-12-23, NOT deployed)
+
+`https://mcp.digmyname.com/mcp`, for clients that connect by URL instead of running `npx`: claude.ai, ChatGPT, or any other. Code: `mcp/remote/`.
+
+**One server, two ways to reach it.** `mcp/src/server.ts` defines the four tools, their descriptions and the version; `mcp/src/client.ts` asks the API and paces itself; `mcp/src/format.ts` writes the answers. `mcp/src/index.ts` (npm, stdio) and `mcp/remote/src/worker.ts` (HTTP) only connect that to a transport. `mcp/test/remote.test.ts` runs the built npm package beside the Worker's code and compares the tool list and the answers word for word.
+
+### Where it lives: a Cloudflare Worker, not an edge function
+
+- **The caller's address.** Behind Cloudflare `CF-Connecting-IP` is set by Cloudflare itself. Every limit below rests on knowing the real source address.
+- **Counters that work.** Edge isolates are almost never reused (§15), so memory cannot hold a 10-second window. The Worker has a rate limiting binding for that.
+- **Start-up.** An MCP client makes several requests to open one connection, and each would pay for a cold isolate.
+- **An address of our own**, and a deploy that does not need a Lovable build.
+
+It is a Worker apart from the one behind `api.digmyname.com`, and it calls the **direct origin**, not that Worker: that one names its own caller (§15) and would count everyone here as one address. What is lost is its 60-second cache, which real callers rarely hit (`docs/perf-cache-audit-2026-11.md`).
+
+The price: both Workers draw on the account's 100,000 requests a day on the free plan. A flood here can therefore take `api.digmyname.com` down until 00:00 UTC, and the reverse. Workers Paid removes that ceiling.
+
+### Who a request is counted against (`mcp/remote/src/caller.ts`)
+
+claude.ai and ChatGPT call from their own servers, so one address there is many people. An identifier sent by the client is believed only from the platform's published addresses. Everyone else is their address, whatever they claim.
+
+| Request comes from | Counted as | Also draws on |
+|---|---|---|
+| Anthropic's published addresses | the `Mcp-Session-Id` we issued at `initialize` (random, signed, not stored) | the `claude` pool |
+| OpenAI's published addresses | a hash of `openai/subject`, the anonymized user id OpenAI sends for rate limiting; without it, the session | the `chatgpt` pool |
+| anywhere else | the address (IPv6: its /64) | — |
+
+A request from a platform that names nobody draws on the pool only.
+
+**Claude sends no user id** (its connector docs name none, 2026-12-23), so for Claude a "caller" is a connection, not a person, and a new connection is a new caller. The pool is what makes minting connections or ids pointless.
+
+| Limit | Per caller | Per pool | Where |
+|---|---|---|---|
+| Burst | 10 requests in 10 s | 100 requests in 10 s | Worker, `ratelimits` in `wrangler.jsonc`. Cloudflare counts per location, approximately |
+| Day | 5,000 domains | 50,000 domains | `api_quota_daily`, in the API |
+
+`API_DAILY_POOL_CAP` changes the daily pool without a deploy (`off`, `0` or a number, like `API_DAILY_DOMAIN_CAP`; `0` in the latter closes both). The caller is charged first, the pool second. A call over the burst limit waits for the window once, as in the npm package, and then says so.
+
+**How the API believes the Worker** (`_shared/trusted-caller.ts`). The Worker sends the caller and the pool with `x-dmn-mcp-key`. The API compares the key's SHA-256 with `MCP_KEY_SHA256` from its environment; there is no value in the code, and while it is unset nobody is believed. The API marks its answer `x-dmn-via: mcp`. Without that mark the Worker answers nobody: otherwise all its users would quietly share one address's allowance, which is what happened in §15.
+
+### What is kept
+
+No name. The Worker is stateless, has no cache, and `observability` is off; on a failure it logs the error's class, never its message. The API keeps what it already kept: `domain_cache` (§3) and daily counts under a hash that changes every day (§15). The ChatGPT id is hashed before it leaves the Worker and again before it is stored.
+
+There is no check of `Origin`: the server is public, read-only and takes no credentials, so a foreign page has nothing to ride on.
+
+### Protocol version
+
+SDK v1 speaks revisions up to 2025-11-25. The current one, 2026-07-28, has no sessions and no `initialize`; a client of it gets a 400 here and falls back if it supports the older revisions, as the specification describes. The move to SDK v2 is a separate task for both servers: v1 is promised fixes for at least six months from 2026-07-27. After it Claude callers will need another identifier than the session.
+
+### Deploying it, in this order
+
+1. **API first.** A Lovable build that deploys `public-api`.
+2. **The key.** `openssl rand -hex 32`. The value goes to the Worker (`npx wrangler@4 secret put MCP_KEY` in `mcp/remote`), its SHA-256 (`printf %s "$KEY" | shasum -a 256`) to the edge functions as `MCP_KEY_SHA256`.
+3. **The zone's rate limiting rule (§15) must not apply here.** It covers every path of every proxied host, `api.digmyname.com/mcp` included (measured 2026-12-23: 14 quick requests, ten 404 and then 429), so all of claude.ai would share 10 requests in 10 seconds. Add a WAF custom rule: `http.host eq "mcp.digmyname.com"` → Skip → All rate limiting rules. Leave Bot Fight Mode off.
+4. **The Worker.** In `mcp`: `npm ci`, `npm test`; then in `mcp/remote`: `npx wrangler@4 deploy`. It creates the DNS record.
+5. **Check.** 14 quick POSTs to `/mcp` must not get a 429 page from Cloudflare. Connect claude.ai and ChatGPT, ask each about a few names, and look at `api_quota_daily`: new callers and one row per pool. **Not known until then:** whether claude.ai keeps the session id through a conversation or opens a new connection for each call. In the second case its users are held only by the pool.
+6. **The site.** `/mcp` and `/privacy` mention the server only if it answered a real question during the build (`scripts/remote-mcp-probe.ts` → `src/generated/remote-mcp.ts`), so rebuild the site after step 5. Then add the address to `mcp/README.md`, `public/llms.txt` and `remotes` in `mcp/server.json`.
+
+To take it down: delete the Worker's route and rebuild the site. The npm package does not depend on it.

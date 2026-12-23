@@ -52,6 +52,8 @@
   },
   "scripts": {
     "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc -p remote",
+    "test": "npm run build && vitest run",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

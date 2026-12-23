@@ -1,0 +1,26 @@
+{
+	// The hosted MCP server: https://mcp.digmyname.com/mcp
+	// Why it lives here and what to set up before a deploy: docs/DIGMYNAME_ARCHITECTURE.md §16.
+	"name": "digmyname-mcp",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"routes": [{ "pattern": "mcp.digmyname.com", "custom_domain": true }],
+	"workers_dev": false,
+	"preview_urls": false,
+	// The Worker asks the API with the name in the address. Logs stay off so that
+	// no name is ever kept here.
+	"observability": { "enabled": false },
+	"vars": {
+		// The direct origin, not api.digmyname.com: that Worker names its own caller
+		// and would count everyone behind this one as a single address.
+		"API_ORIGIN": "https://ifamsapmecefkyspmojb.supabase.co/functions/v1/public-api"
+	},
+	// Secret: MCP_KEY. Its SHA-256 goes to the edge functions as MCP_KEY_SHA256.
+	"ratelimits": [
+		// One caller: the same 10 requests in 10 seconds the API allows an address.
+		{ "name": "CALLER_BURST", "namespace_id": "160001", "simple": { "limit": 10, "period": 10 } },
+		// Everyone on one platform together: ten callers going flat out.
+		{ "name": "POOL_BURST", "namespace_id": "160002", "simple": { "limit": 100, "period": 10 } }
+	]
+}
