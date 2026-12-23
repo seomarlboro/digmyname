@@ -5,6 +5,7 @@
 // answers right now, null otherwise.
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, resolve } from "path";
+import { newerVersion } from "./newer-version";
 import { probeRemoteMcp } from "./remote-mcp-probe";
 
 const PACKAGE = "domain-check-skills-mcp";
@@ -19,8 +20,10 @@ async function main() {
   if (!res.ok) throw new Error(`registry responded ${res.status}`);
 
   const json = (await res.json()) as { "dist-tags"?: { latest?: string } };
-  const version = json["dist-tags"]?.latest;
-  if (!version || !/^\d+\.\d+\.\d+/.test(version)) throw new Error("no valid latest version");
+  const latest = json["dist-tags"]?.latest;
+  if (!latest || !/^\d+\.\d+\.\d+/.test(latest)) throw new Error("no valid latest version");
+  const committed = readFileSync(OUT, "utf8").match(/"(\d+\.\d+\.\d+[^"]*)"/)?.[1];
+  const version = committed ? newerVersion(latest, committed) : latest;
 
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(
