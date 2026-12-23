@@ -278,6 +278,10 @@ describe("snapshot", () => {
 });
 
 describe("routes, hub and links", () => {
+  it("has a plain title when the snapshot is empty, never \"0 TLDs, Infinity\"", () => {
+    expect(buildHub({ ...TLD_SNAPSHOT, tlds: [] }, NOW).title).toBe("Domain prices by extension");
+  });
+
   const routes = buildTldRoutes(TLD_SNAPSHOT, NOW);
 
   it("every generated route has head data and crawler content; none collides with a static route", () => {

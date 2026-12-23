@@ -29,7 +29,7 @@ describe("Mcp page", () => {
     const links = screen.getAllByRole("link", { name: /View on GitHub|Star on GitHub/i });
     expect(links.length).toBeGreaterThan(0);
     links.forEach((l) => {
-      expect(l).toHaveAttribute("href", "https://github.com/seomarlboro/domain-check-skills");
+      expect(l).toHaveAttribute("href", "https://github.com/seomarlboro/digmyname");
     });
   });
 

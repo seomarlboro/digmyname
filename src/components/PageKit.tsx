@@ -1,4 +1,6 @@
 import { ReactNode } from "react";
+import { Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,7 +23,7 @@ export const PageMain = ({
 }) => (
   <main
     className={cn(
-      "content-wrap relative isolate pb-20 pt-6 sm:pb-24 sm:pt-10",
+      "page-surface content-wrap relative isolate pb-20 pt-6 sm:pb-24 sm:pt-10",
       className,
     )}
   >
@@ -416,6 +418,59 @@ export function DataTable<Row>({
     </div>
   );
 }
+
+/* ── ExtensionFilter ────────────────────────────────────
+ * The sticky filter above a table of extensions: a text field, a few
+ * one-tap picks, and how many rows are left. */
+
+const EXTENSION_PICKS = ["com", "io", "ai", "dev", "app", "co"];
+
+export const ExtensionFilter = ({
+  value,
+  onChange,
+  shown,
+  total,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  shown: number;
+  total: number;
+}) => {
+  const current = value.trim().replace(/^\./, "").toLowerCase();
+  return (
+    <div className="sticky top-16 z-30 -mx-4 mb-6 flex items-center gap-4 border-y border-border/60 bg-background/85 px-4 py-3 backdrop-blur-xl sm:mx-0 sm:rounded-2xl sm:border">
+      <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Filter extensions, e.g. shop"
+          aria-label="Filter extensions"
+          className="h-10 pl-9"
+        />
+      </div>
+      <div className="hidden gap-1.5 md:flex">
+        {EXTENSION_PICKS.map((tld) => (
+          <button
+            key={tld}
+            type="button"
+            aria-pressed={current === tld}
+            onClick={() => onChange(current === tld ? "" : tld)}
+            className={cn(
+              "rounded-full border px-3 py-1.5 font-mono text-sm transition-colors",
+              current === tld ? "border-aurora/60 bg-aurora/15 text-foreground" : "border-border text-muted-foreground hover:border-aurora/40 hover:text-foreground",
+            )}
+          >
+            .{tld}
+          </button>
+        ))}
+      </div>
+      <p className="ml-auto shrink-0 font-mono text-sm tabular-nums text-muted-foreground" role="status">
+        {shown} of {total}
+      </p>
+    </div>
+  );
+};
 
 /* ── CalloutBlock ───────────────────────────────────────
  * The single CTA primitive. Three variants:

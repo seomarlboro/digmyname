@@ -4,7 +4,7 @@ import { useTheme } from "next-themes";
 import ShovelLogo from "@/components/ShovelLogo";
 import { FOOTER_TLDS } from "@/generated/tld-links";
 
-const GITHUB_URL = "https://github.com/seomarlboro/domain-check-skills";
+const GITHUB_URL = "https://github.com/seomarlboro/digmyname";
 const API_BASE = "https://api.digmyname.com/functions/v1/public-api";
 
 const product = [

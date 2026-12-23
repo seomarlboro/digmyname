@@ -53,9 +53,18 @@ describe("pre-hydration shell", () => {
     const nav = /<nav class(?:Name)?="([^"]+)" aria-label="Primary">/;
     expect(shell.match(nav)?.[1]).toBeTruthy();
     expect(shell.match(nav)?.[1]).toBe(header.match(nav)?.[1]);
-    expect(shell.match(/class="nav-link"/g)).toHaveLength(6);
-    const field = /"(relative flex w-full min-w-0 flex-1 items-center gap-0\.5 rounded-\[100px\][^"]*)"/;
+    const field = /"(flex w-full min-w-0 flex-1 items-center gap-0\.5 rounded-\[100px\][^"]*)"/;
     expect(shell.match(field)?.[1]).toBeTruthy();
     expect(shell.match(field)?.[1]).toBe(read("src/components/DomainSearch.tsx").match(field)?.[1]);
+  });
+});
+
+describe("the home page keeps its own look (owner's decision, 2026-12-23)", () => {
+  it("the new effects are scoped to the info pages", () => {
+    const css = read("src/index.css");
+    for (const effect of [".card-hover::before", ".btn-gradient::after", ".btn-gradient:hover::after"]) {
+      for (const line of css.split("\n").filter((l) => l.includes(`${effect} {`))) expect(line.trim().startsWith(".page-surface ")).toBe(true);
+    }
+    expect(read("src/pages/Index.tsx")).not.toContain("page-surface");
   });
 });

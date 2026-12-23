@@ -5,7 +5,6 @@ import { PageMain, PageHeader, Eyebrow, Section } from "@/components/PageKit";
 
 const EMAIL = "hello@digmyname.com";
 const SITE_ISSUES = "https://github.com/seomarlboro/digmyname/issues/new";
-const MCP_ISSUES = "https://github.com/seomarlboro/domain-check-skills/issues/new";
 
 const Contact = () => (
   <div className="min-h-screen bg-background pb-20">
@@ -60,8 +59,8 @@ const Contact = () => (
       <Section title="MCP server">
         <div className="surface-card p-6">
           <p className="text-muted-foreground leading-relaxed">
-            Bugs and feature requests for the npm package go to its{" "}
-            <a href={MCP_ISSUES} target="_blank" rel="noopener noreferrer" className="text-aurora hover:underline">GitHub repository</a>.
+            Bugs and feature requests for the npm package go to the same{" "}
+            <a href={SITE_ISSUES} target="_blank" rel="noopener noreferrer" className="text-aurora hover:underline">GitHub repository</a>.
             The HTTP API is documented on the <Link to="/api" className="text-aurora hover:underline">API page</Link>.
           </p>
         </div>

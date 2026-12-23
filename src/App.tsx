@@ -5,6 +5,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { AuthProvider } from "@/hooks/useAuth";
 import Footer from "@/components/Footer";
+import PageBoundary from "@/components/PageBoundary";
 import Index from "./pages/Index";
 
 const Pricing = lazy(() => import("./pages/Pricing"));
@@ -35,6 +36,7 @@ const App = () => (
           <Toaster />
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <div className="relative min-h-screen bg-background">
+              <PageBoundary>
               <Suspense fallback={<RouteFallback />}>
                 <Routes>
                   <Route path="/" element={<Index />} />
@@ -59,6 +61,7 @@ const App = () => (
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
+              </PageBoundary>
 
               <Footer />
             </div>

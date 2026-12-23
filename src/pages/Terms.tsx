@@ -20,7 +20,7 @@ const terms = [
   },
   {
     q: "Fair use of the API and MCP server",
-    a: "The public API is free without a key, for up to 60 requests per 60 seconds per IP address. Use it for your own product or agent, cache responsibly, and link back to digmyname.com when you show our data to users. Don't circumvent the rate limit, scrape the site instead of the API, or resell the data as a standalone feed. The MCP server is MIT-licensed; the license file in its repository applies to the code.",
+    a: "The public API is free without a key, for up to 60 requests per 60 seconds per IP address and 10 in any 10 seconds. Use it for your own product or agent, cache responsibly, and link back to digmyname.com when you show our data to users. Don't circumvent the rate limit, scrape the site instead of the API, or resell the data as a standalone feed. The MCP server is MIT-licensed; the license file in its repository applies to the code.",
   },
   {
     q: "Accounts",

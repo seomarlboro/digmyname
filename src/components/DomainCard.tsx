@@ -219,7 +219,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
     const notSold = result.uncertainReason === "not_sold_at_registrar";
     if (compact) {
       return (
-        <div className={`verdict-in grid ${COMPACT_GRID} border-b border-border px-3 py-3 sm:px-4 sm:py-4 transition-colors hover:bg-muted/10 ${COMPACT_ROW_MIN} ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
+        <div className={`grid ${COMPACT_GRID} border-b border-border px-3 py-3 sm:px-4 sm:py-4 transition-colors hover:bg-muted/10 ${COMPACT_ROW_MIN} ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
           <div className="flex items-center gap-2">
             <h3 className="min-w-0 truncate text-base font-semibold text-foreground sm:text-lg">
               {name}.<span className="text-mint">{ext}</span>
@@ -250,7 +250,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
       );
     }
     return (
-      <div className={`verdict-in card-hover rounded-xl border border-amber-500/30 p-4 sm:p-5 ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
+      <div className={`card-hover rounded-xl border border-amber-500/30 p-4 sm:p-5 ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
         <div className={`flex flex-col gap-3 sm:flex-row sm:items-center ${CARD_BODY_MIN}`}>
           <div className="flex-1 min-w-0">
             <h3 className="text-xl font-bold text-foreground flex items-center gap-2">
@@ -300,7 +300,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
   if (compact) {
     return (
       <>
-        <div className={`verdict-in grid ${COMPACT_GRID} border-b border-border px-3 py-3 sm:px-4 sm:py-4 transition-colors hover:bg-muted/10 ${COMPACT_ROW_MIN} ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
+        <div className={`grid ${COMPACT_GRID} border-b border-border px-3 py-3 sm:px-4 sm:py-4 transition-colors hover:bg-muted/10 ${COMPACT_ROW_MIN} ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
           <div className="flex items-center gap-2">
             <h3 className="min-w-0 truncate text-base font-semibold text-foreground sm:text-lg">
               {name}.<span className="text-mint">{ext}</span>
@@ -413,7 +413,7 @@ const DomainCard = ({ result, compact = false, onRetry, cheapest, favorited, onT
 
   return (
     <>
-      <div className={`verdict-in card-hover relative rounded-xl border border-border p-4 sm:p-5 ${available ? "card-available" : ""} ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
+      <div className={`card-hover relative rounded-xl border border-border p-4 sm:p-5 ${FOCUS_RING}`} ref={focusRoot} tabIndex={-1}>
         <Button
           variant="ghost"
           size="icon"

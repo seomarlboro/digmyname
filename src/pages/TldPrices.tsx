@@ -49,7 +49,7 @@ const Money = ({ value, suffix, warn = false }: { value: number; suffix?: string
   </p>
 );
 
-const columns: DataColumn<TldPriceRow>[] = [
+const columnsFor = (dearest: number): DataColumn<TldPriceRow>[] => [
   {
     header: "Registrar",
     width: "1.3fr",
@@ -91,7 +91,23 @@ const columns: DataColumn<TldPriceRow>[] = [
     header: "Transfer",
     cell: (r) => (r.transfer != null ? <Money value={r.transfer} /> : <span className="text-sm text-muted-foreground">—</span>),
   },
-  { header: "3 years", sub: "reg + 2 renewals", cell: (r) => <Money value={r.threeYear} /> },
+  {
+    header: "3 years",
+    sub: "reg + 2 renewals",
+    width: "1.2fr",
+    cell: (r) => (
+      <div className="pr-6">
+        <Money value={r.threeYear} />
+        {/* Length = this total against the dearest one in the table. */}
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-foreground/10" aria-hidden="true">
+          <div
+            className={cn("cost-bar h-full rounded-full bg-current", getRegistrarColor(r.registrar).text)}
+            style={{ width: `${Math.round((r.threeYear / dearest) * 100)}%` }}
+          />
+        </div>
+      </div>
+    ),
+  },
   {
     header: "Verified",
     width: "0.9fr",
@@ -221,7 +237,7 @@ const TldPrices = () => {
             lede={page.single ? undefined : "Lowest 3-year cost first. Each column is that registrar's own price."}
             aside={page.verifiedLine}
           >
-            <DataTable rows={page.rows} rowKey={(r) => r.registrar} columns={columns} minWidth="760px" />
+            <DataTable rows={page.rows} rowKey={(r) => r.registrar} columns={columnsFor(Math.max(...page.rows.map((r) => r.threeYear)))} minWidth="820px" />
           </Section>
         )}
 

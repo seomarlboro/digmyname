@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { Terminal, Zap, KeyRound, Bot } from "lucide-react";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
+import ApiPlayground from "@/components/ApiPlayground";
+import { API_BASE } from "@/lib/publicApi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -10,23 +12,26 @@ import WaitlistSection from "@/components/WaitlistSection";
 import { NetworkIcon, StopwatchIcon, LicenseIcon } from "@/components/StatIcons";
 import { PageMain, PageHeader, Section, Eyebrow, Stat, StatGrid, FeatureCard, DataTable } from "@/components/PageKit";
 
-const API_BASE = "https://api.digmyname.com/functions/v1/public-api";
-
 const endpoints = [
   {
     method: "GET",
     path: "/check?domain=acmeforge.io",
-    desc: "Single domain availability, premium flag and the standard-tier price. A confirmed premium price is site-only.",
+    desc: "One domain: availability, premium flag, and the price once it is confirmed for that name.",
   },
   {
     method: "GET",
     path: "/search?q=acme&tlds=com,io,ai",
-    desc: "Multi-TLD lookup for one name in a single call.",
+    desc: "One name across up to 12 extensions in a single call.",
   },
   {
     method: "GET",
     path: "/registrars?tld=io",
     desc: "Cheapest registrars for a TLD, with renewal and 3-year cost.",
+  },
+  {
+    method: "GET",
+    path: "/age?domain=stripe.com",
+    desc: "Registration and expiry date of a registered domain.",
   },
   {
     method: "GET",
@@ -66,7 +71,7 @@ const Api = () => {
           actions={
             <>
               <Button asChild size="lg">
-                <a href={`${API_BASE}/check?domain=acmeforge.io`} target="_blank" rel="noopener noreferrer">
+                <a href="#try-it">
                   <Terminal className="h-5 w-5" />
                   Try a live request
                 </a>
@@ -83,6 +88,11 @@ const Api = () => {
             <Stat value="$0" label="No key, no auth" accent="violet" icon={LicenseIcon} />
           </StatGrid>
         </PageHeader>
+
+        <div id="try-it" className="scroll-mt-24" />
+        <Section title="Try it here" lede="A real request from your browser. The time next to the answer is yours, not ours.">
+          <ApiPlayground />
+        </Section>
 
         <Section
           title="Quick start"
@@ -131,6 +141,8 @@ print(res.json()["result"]["available"])`,
     "cheapest_registrar": {
       "name": "Porkbun",
       "reg_price_usd": 28.12,
+      "renew_price_usd": 51.8,
+      "promo_code": null,
       "affiliate_url": null,
       "register_url": "https://porkbun.com/checkout/search?q=acmeforge.io"
     },
@@ -143,7 +155,7 @@ print(res.json()["result"]["available"])`,
           />
         </Section>
 
-        <Section title="Endpoints" lede="Four routes. That's the whole surface.">
+        <Section title="Endpoints" lede="Five routes, all GET, all JSON.">
           <DataTable
             columns={[
               {
@@ -165,7 +177,6 @@ print(res.json()["result"]["available"])`,
               {
                 header: "Description",
                 width: "1.2fr",
-                numeric: true,
                 cell: (e) => <span className="text-sm text-muted-foreground">{e.desc}</span>,
               },
             ]}
@@ -179,7 +190,7 @@ print(res.json()["result"]["available"])`,
           title="Agent discovery"
           lede="Machine-readable entry points, so an agent never has to scrape the site."
         >
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
             <FeatureCard
               as="a"
               href="/.well-known/ai-plugin.json"
@@ -216,7 +227,12 @@ print(res.json()["result"]["available"])`,
         >
           <div className="surface-card p-6">
             <ul className="list-body">
-              <li>60 requests per 60 seconds per IP.</li>
+              <li>
+                60 requests per minute per IP, and no more than 10 in any 10 seconds. A burst beyond that gets{" "}
+                <code className="font-mono text-xs">429</code> with{" "}
+                <code className="font-mono text-xs">Retry-After</code>; one{" "}
+                <code className="font-mono text-xs">/search</code> covers 12 extensions in a single request.
+              </li>
               <li>
                 5,000 domains per UTC day per IP. Past that the API answers{" "}
                 <code className="font-mono text-xs">429 daily_quota</code> until midnight UTC. Enumerating a zone

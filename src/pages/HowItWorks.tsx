@@ -14,6 +14,7 @@ import {
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
 import { Button } from "@/components/ui/button";
+import VerdictLab from "@/components/VerdictLab";
 import { SearchIcon, ShieldIcon, StoreIcon } from "@/components/StatIcons";
 import { PageMain, PageHeader, Eyebrow, Stat, StatGrid, FeatureCard, Section, FaqList, CalloutBlock } from "@/components/PageKit";
 
@@ -166,7 +167,7 @@ const HowItWorks = () => {
           title="Two signals always, a third when they are not enough"
           lede="RDAP and DNS run in parallel on every name. The third is a paid call, so it is spent where it decides the answer: when those two disagree or time out, on a premium suspect, on a brand-blocked name, on the zones that publish no RDAP (.co, .me), and on the one name you typed. We only commit to an answer when the signals agree."
         >
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
             {sources.map((s, i) => (
               <FeatureCard
                 key={s.name}
@@ -187,6 +188,10 @@ const HowItWorks = () => {
             title="Then, separately: the price"
             body="For likely-premium names we query Porkbun's live catalog for the real listed price — no guessing, no fake markup. Pricing never influences the availability verdict above; it only decides what the buy button says."
           />
+        </Section>
+
+        <Section title="Try to make us guess" lede="Set what the two sources answer and see what the card would say.">
+          <VerdictLab />
         </Section>
 
         {/* Unverified state */}
@@ -278,7 +283,7 @@ const HowItWorks = () => {
         <Section
           title={<>What we're <span className="text-muted-foreground">not</span></>}
         >
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
             <FeatureCard icon={() => <Globe className="text-muted-foreground" />} title="Not 800+ TLDs">
               We curate a focused set of extensions instead of listing every obscure ccTLD. Quality
               over noise.

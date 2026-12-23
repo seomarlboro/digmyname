@@ -7,7 +7,7 @@ import {
   Sparkles,
   Bot,
   ArrowUpRight,
-  Terminal,
+  Plus,
 } from "lucide-react";
 import { useEffect } from "react";
 import Header from "@/components/Header";
@@ -15,13 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { trackSiteEvent } from "@/lib/siteEvents";
 import WaitlistSection from "@/components/WaitlistSection";
+import McpDemo from "@/components/McpDemo";
 import { CodeBlock } from "@/components/CodeBlock";
 import { NetworkIcon, StoreIcon, StopwatchIcon, LicenseIcon } from "@/components/StatIcons";
 import { PageMain, PageHeader, Eyebrow, Stat, StatGrid, FeatureCard, Section, CalloutBlock } from "@/components/PageKit";
 
 
 
-const GITHUB_URL = "https://github.com/seomarlboro/domain-check-skills";
+const GITHUB_URL = "https://github.com/seomarlboro/digmyname";
 const NPM_URL = "https://www.npmjs.com/package/domain-check-skills-mcp";
 
 const formats = [
@@ -29,7 +30,7 @@ const formats = [
     n: "01",
     icon: Puzzle,
     title: "MCP Server",
-    for: "Claude Desktop · Cursor · Windsurf · Continue · Zed",
+    for: "Claude Code · Claude Desktop · Cursor · Windsurf · VS Code · Zed",
     href: `${GITHUB_URL}/tree/main/mcp`,
     badge: "Open standard",
   },
@@ -39,15 +40,15 @@ const formats = [
     title: "Claude Skill",
     for: "Claude.ai web & desktop (Skills)",
     href: `${GITHUB_URL}/tree/main/skill`,
-    badge: "Zero-config",
+    badge: "One file",
   },
   {
     n: "03",
     icon: Bot,
     title: "Custom GPT",
-    for: "ChatGPT Plus / Team",
+    for: "Build your own in ChatGPT",
     href: `${GITHUB_URL}/tree/main/gpt`,
-    badge: "GPT Store",
+    badge: "Instructions + action",
   },
 ];
 
@@ -60,7 +61,7 @@ const tools = [
   },
   {
     name: "search_domains",
-    sig: "(query: string, tlds?: string[])",
+    sig: "(query: string, tlds?: string)",
     icon: Puzzle,
     desc: "Check one name across 11 popular TLDs in parallel (or the ones you pass). Returns availability, the price once a registrar has confirmed it, and registration year for taken results.",
   },
@@ -68,7 +69,7 @@ const tools = [
     name: "compare_registrars",
     sig: "(tld: string)",
     icon: StoreIcon,
-    desc: "Side-by-side pricing across 6 registrars including registration, renewal and 3-year value.",
+    desc: "Registration, renewal, transfer and 3-year cost at 6 registrars, with the promo code when a price needs one.",
   },
   {
     name: "get_domain_age",
@@ -80,7 +81,17 @@ const tools = [
 
 const configSnippet = `{
   "mcpServers": {
-    "domain-check-skills": {
+    "domain-check": {
+      "command": "npx",
+      "args": ["-y", "domain-check-skills-mcp"]
+    }
+  }
+}`;
+
+const vscodeSnippet = `{
+  "servers": {
+    "domain-check": {
+      "type": "stdio",
       "command": "npx",
       "args": ["-y", "domain-check-skills-mcp"]
     }
@@ -88,6 +99,13 @@ const configSnippet = `{
 }`;
 
 const oneLineCommand = `claude mcp add domain-check -- npx -y domain-check-skills-mcp`;
+
+/** Install links the editors register themselves: a click opens the editor, which asks before adding anything. */
+const launch = { command: "npx", args: ["-y", "domain-check-skills-mcp"] };
+const editorLinks = [
+  { label: "Add to Cursor", href: `cursor://anysphere.cursor-deeplink/mcp/install?name=domain-check&config=${encodeURIComponent(btoa(JSON.stringify(launch)))}` },
+  { label: "Add to VS Code", href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "domain-check", ...launch }))}` },
+];
 
 const Mcp = () => {
   useEffect(() => {
@@ -150,26 +168,6 @@ const Mcp = () => {
                 now calls <code className="font-mono text-foreground/80">api.digmyname.com</code>, a
                 Cloudflare edge cache: repeat domain lookups return in about 0.1 s, first-time lookups run
                 the full live check (about half a second, under 0.9 s at p95 — measured from the US and the EU, September 2026).
-                <span className="mt-5 flex flex-wrap items-center gap-2">
-                  {/* Live figures stay as shields.io images; the three static badges are plain markup (three fewer third-party requests).
-                      width/height reserve the badge's footprint before it loads — without them the row re-wrapped on
-                      load and pushed the stat grid down (CLS 0.10 on mobile). */}
-                  <a href={NPM_URL} target="_blank" rel="noopener noreferrer">
-                    <img className="h-5 w-auto" width={105} height={20} loading="lazy" decoding="async" alt="npm version of domain-check-skills-mcp" src="https://img.shields.io/npm/v/domain-check-skills-mcp?color=6d28d9&label=npm&logo=npm" />
-                  </a>
-                  <a href={NPM_URL} target="_blank" rel="noopener noreferrer">
-                    <img className="h-5 w-auto" width={144} height={20} loading="lazy" decoding="async" alt="monthly npm downloads" src="https://img.shields.io/npm/dm/domain-check-skills-mcp?color=10b981&label=downloads" />
-                  </a>
-                  <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="static-badge">
-                    <span className="static-badge-key">license</span><span className="static-badge-value bg-[#2563eb]">MIT</span>
-                  </a>
-                  <span className="static-badge">
-                    <span className="static-badge-key">MCP</span><span className="static-badge-value bg-[#7c3aed]">compatible</span>
-                  </span>
-                  <span className="static-badge">
-                    <span className="static-badge-key">free</span><span className="static-badge-value bg-[#15803d]">no API key</span>
-                  </span>
-                </span>
               </>
             }
             actions={
@@ -205,7 +203,7 @@ const Mcp = () => {
 
           {/* Three formats */}
           <Section title="Three drop-in formats">
-            <div className="grid md:grid-cols-3 gap-4">
+            <div className="grid gap-4 lg:grid-cols-3">
               {formats.map((f) => (
                 <FeatureCard
                   key={f.title}
@@ -241,11 +239,8 @@ const Mcp = () => {
             title="Up & running in 30 seconds"
             lede={
               <>
-                Using Claude Code? One command and you're done. Otherwise, drop the JSON below into your{" "}
-                <code className="text-sm bg-muted px-1.5 py-0.5 rounded font-mono">
-                  claude_desktop_config.json
-                </code>{" "}
-                and restart the client.
+                One command in Claude Code, one click in Cursor or VS Code. Anywhere else, add the JSON to the
+                client's MCP config and restart it.
               </>
             }
           >
@@ -253,19 +248,27 @@ const Mcp = () => {
             <CodeBlock
               tabs={[
                 { label: "Claude Code", language: "bash", code: oneLineCommand },
-                { label: "claude_desktop_config.json", language: "json", code: configSnippet },
+                { label: "Claude Desktop · Cursor · Windsurf", language: "json", code: configSnippet },
+                { label: "VS Code", language: "json", code: vscodeSnippet },
               ]}
-              onCopy={(label) => trackSiteEvent("mcp_copy", { target: label })}
+              onCopy={(label) => trackSiteEvent("mcp_copy", { target: label === "Claude Code" ? "claude_code" : label === "VS Code" ? "other" : "claude_desktop_config_json" })}
             />
 
 
-            <p className="text-sm text-muted-foreground mt-4 flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-primary" />
-              Then ask:{" "}
-              <em className="text-foreground/80">
-                "Check if myidea.com and myidea.io are available."
-              </em>
-            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              {editorLinks.map((l) => (
+                <Button key={l.label} asChild variant="outline">
+                  <a href={l.href} onClick={() => trackSiteEvent("mcp_click", { target: "other" })}>
+                    <Plus className="h-4 w-4" />
+                    {l.label}
+                  </a>
+                </Button>
+              ))}
+            </div>
+          </Section>
+
+          <Section title="Then just ask" lede="Pick a question to see the call your assistant makes and the answer it reads.">
+            <McpDemo />
           </Section>
 
           {/* Tools */}

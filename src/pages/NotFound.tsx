@@ -53,7 +53,8 @@ const NotFound = () => {
 
       <Header />
 
-      <main className="relative overflow-hidden">
+      {/* The sky is dark in both themes, so everything on it uses the dark palette. */}
+      <main className="dark relative overflow-hidden text-foreground">
         {/* ------- Cosmic backdrop ------- */}
         <div aria-hidden className="absolute inset-0 nf-bg" />
         <div aria-hidden className="absolute inset-0 nf-nebula-a" />
@@ -192,7 +193,7 @@ const NotFound = () => {
           opacity: 0.5;
         }
         .nf-vignette {
-          background: radial-gradient(ellipse at center, transparent 40%, hsl(var(--primary) / 0.9) 100%);
+          background: radial-gradient(ellipse at center, transparent 45%, hsl(232 45% 4% / 0.85) 100%);
           pointer-events: none;
         }
         .nf-star {

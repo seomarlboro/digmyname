@@ -8,7 +8,7 @@ export const useFavorites = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const { data: favorites = [] } = useQuery({
+  const { data: favorites = [], isLoading } = useQuery({
     queryKey: ["favorites", user?.id],
     queryFn: async () => {
       if (!user) return [];
@@ -56,5 +56,5 @@ export const useFavorites = () => {
     }
   };
 
-  return { favorites, isFavorite, toggleFavorite };
+  return { favorites, isLoading, isFavorite, toggleFavorite };
 };

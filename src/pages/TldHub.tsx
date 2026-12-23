@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
 import { selectRows } from "@/lib/backend";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
-import { Input } from "@/components/ui/input";
-import { DataTable, Eyebrow, PageHeader, PageMain, Section, type DataColumn, type DataRowGroup } from "@/components/PageKit";
+import { DataTable, ExtensionFilter, Eyebrow, PageHeader, PageMain, Section, type DataColumn, type DataRowGroup } from "@/components/PageKit";
 import { getRegistrarColor } from "@/lib/registrarColors";
 import { cn } from "@/lib/utils";
 import { TLD_SNAPSHOT, tldHubRoute } from "@/seo/tldRoutes";
@@ -95,12 +93,7 @@ const TldHub = () => {
       <PageMain>
         <PageHeader eyebrow={<Eyebrow>Domain prices</Eyebrow>} title={hub.h1} lede={hub.lede} />
 
-        <div className="sticky top-16 z-30 -mx-4 mb-6 border-y border-border/60 bg-background/85 px-4 py-3 backdrop-blur-xl sm:mx-0 sm:rounded-2xl sm:border">
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter extensions — try io, ai, shop" aria-label="Filter extensions" className="h-10 pl-9" />
-          </div>
-        </div>
+        <ExtensionFilter value={query} onChange={setQuery} shown={shown.length} total={hub.entries.length} />
 
         <Section
           title="All extensions"

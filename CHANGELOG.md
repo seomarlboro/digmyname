@@ -2,7 +2,7 @@
 
 All notable changes to DigMyName.
 
-## 2026-12-23 — Wrong registrar prices, search logic, first-load weight, visual refresh (edge + frontend)
+## 2026-12-23 — Prices of all six registrars, search logic, MCP 1.3.0, first-load weight, inner pages (edge + frontend + npm)
 
 ### Fixed: prices
 - **`.com`, `.net`, `.org`, `.co` and `.me` could carry another zone's price.** The page parsers read `.co.uk` as `.co`, `.org.uk` as `.org` and `.com.*` as `.com`, and the last row won. Extensions are now matched exactly.
@@ -10,7 +10,11 @@ All notable changes to DigMyName.
 - The table heals only when `fetch-registrar-prices` is deployed **and run**: the weekly job writes the wrong rows again until then.
 - A promotional first year is labelled "first year", not "/year"; `.ai` says "2-year minimum". On `/pricing` a transfer is a one-off, the privacy column speaks for the registrar it names, and prices older than 60 days are hidden as everywhere else.
 
+- **Four registrars had stopped refreshing.** Firecrawl closed its v1 API (HTTP 410), so Cloudflare, GoDaddy, Namecheap and Spaceship last updated on 2026-12-06, and OVHcloud had been hidden since September. The job now uses Firecrawl v2, reads OVHcloud from its public order catalog and Cloudflare from a daily JSON (cfdomainpricing.com), neither of which needs a scraper, and has a second source for Namecheap. The report counts prices per registrar.
+- The monitor looked only at the freshest price in the table, so one healthy registrar hid the others. It now checks each of the six (14 days).
+
 ### Fixed: availability
+- **Fewer "Couldn't verify" cards.** When the registry refuses our server (429) and that is the only reason we have no answer, the answer the visitor's own browser got from the same registry now stands. It is never cached, and it carries no price where the registry keeps a premium list. Same query on 2026-12-23: 8 unverified of 51 on the live site, 0 with this change.
 - A subdomain (`blog.example.com`) or an `ab--cd` label is no longer offered as a name for sale. One validator (`_shared/domain-name.ts`) serves every function.
 - In zones that answer every query (`.ws`, `.ph`, `.vg`, …) DNS proves a registration only through the name's own NS record.
 - A registrar's default nameservers no longer read as a marketplace listing.
@@ -24,17 +28,26 @@ All notable changes to DigMyName.
 ### Changed: weight
 - **JavaScript needed for the first screen: 192 → 117 kB gzip.** The auth client, dialogs, the mobile menu and toasts load when they are needed; the site reads prices and calls functions with plain `fetch` (`src/lib/backend.ts`). `first-load.test.ts` fails if the auth client gets back into the first load.
 
-### Changed: visuals
-- Navigation is one glass rail with a raised pill for the current page. A light runs round the search field for exactly as long as names are being checked. A bar under the counters shows the available / unverified / taken split.
-- Cards light up at the edge under the cursor; available names carry a hint of mint; the hero has a dot lamp that follows the cursor; info pages have an aurora header and sections that rise on scroll; the theme switches in a circle from its button.
-- The hard line between hero and results is gone, meteors are visible on the light theme, and three-column stats no longer touch their border on tablets.
-- Effects move transforms and opacity, add one pointer listener for the page (none on touch screens), and are off under "reduce motion".
+### Fixed: site
+- **A tab left open during a deploy went blank** on the next page, because the old page code was gone. It now reloads once; if that does not help, it says so and offers a button (`staleChunk.ts`, `PageBoundary.tsx`).
+- Code samples were close to unreadable on the light theme. The 404 page drew dark text on its dark sky on the light theme.
+- On tablets, three-column cards ran out of room; they now stack below 1024 px.
+
+### MCP server 1.3.0 (not published yet), Claude Skill, Custom GPT
+- **The published server loses calls in a burst.** 10 of 20 quick checks failed: the edge allows 10 requests in 10 seconds, and the client retried after 0.3 s. Requests are now spaced and `Retry-After` is respected: 20 of 20 answered against the live API. Details in `mcp/CHANGELOG.md`.
+- **The Claude Skill and the Custom GPT offered on `/mcp` could not work:** every address they called answered 404. Both are rewritten for the real API and live in this repository (`skill/`, `gpt/`); a test ties their routes and fields to the API's code.
+- API: `cheapest_registrar` also returns `renew_price_usd` and `promo_code`; `/registrars` returns `price_verified_at`. The 10-in-10-seconds limit is documented wherever the per-minute one was.
+
+### Changed: inner pages (the home page keeps its look)
+- `/how-it-works`: set what the registry and DNS answer, and see the verdict we would give (`VerdictLab`). `/api`: run a real request and see its answer and timing. `/mcp`: one-click install for Cursor and VS Code, and recorded questions with the answers an assistant reads.
+- `/tld/<tld>`: the three-year cost has a bar. `/pricing` and `/tld` share one extension filter with quick picks. `/favorites` is a real page with a sign-in button.
+- Inner pages have an aurora header, cards that light up under the cursor, sections that rise on scroll, and a theme switch that opens in a circle. All of it is off under "reduce motion".
 
 ### Tests
-- 281 frontend, 194 edge. New: `visual-effects.test.ts` also pins the pre-hydration shell's navigation and search field to React's classes. `whois_test.ts` passed but exited with code 1, because the WHOIS timer was detached from the event loop; it no longer is.
+- 314 frontend, 201 edge. New: `mcp-server`, `agent-files`, `verdict-lab`, `stale-chunk`, `visual-effects`. `whois_test.ts` passed but exited with code 1, because the WHOIS timer was detached from the event loop; it no longer is.
 
-### Known, not changed
-- **The Identity Digital registry is refusing our server** (429; observed 2026-12-23 for every name asked, over several minutes), so in test searches 7–20 of 51 extensions ended as "Couldn't verify". The visitor's own browser does get an answer from that registry, but the rule that the edge verdict overwrites the browser's replaces it. Changing that rule is the owner's decision.
+### Not verified yet
+- The Firecrawl v2 call has not run live: its key exists only in the edge environment. Do a dry run after the deploy.
 
 ## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)
 

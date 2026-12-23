@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
+import { useTheme } from "next-themes";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
 import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
 import javascript from "react-syntax-highlighter/dist/esm/languages/prism/javascript";
 import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
-import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Check, Copy, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -50,6 +51,7 @@ export function CodeBlock({
 }: CodeBlockProps) {
   const [active, setActive] = useState(defaultTab);
   const [copied, setCopied] = useState(false);
+  const { resolvedTheme } = useTheme();
   const uid = useId().replace(/:/g, "");
 
   const current = tabs?.length
@@ -84,7 +86,7 @@ export function CodeBlock({
     <div className="overflow-hidden rounded-2xl border border-border bg-card">
       <div className="flex items-center justify-between border-b border-border/60 px-4 py-2.5">
         {tabs?.length ? (
-          <div className="flex gap-1" role="tablist" onKeyDown={onTabKeyDown}>
+          <div className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" onKeyDown={onTabKeyDown}>
             {tabs.map((tab, idx) => (
               <button
                 key={tab.label}
@@ -94,7 +96,7 @@ export function CodeBlock({
                 aria-controls={panelId}
                 tabIndex={idx === active ? 0 : -1}
                 onClick={() => setActive(idx)}
-                className={`rounded-md px-3 py-1 font-display text-xs font-bold tracking-tight transition-colors ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 font-display text-xs font-bold tracking-tight transition-colors ${
                   idx === active
                     ? "bg-muted/40 text-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -105,12 +107,12 @@ export function CodeBlock({
             ))}
           </div>
         ) : (
-          <div className="flex items-center gap-3">
-            <Terminal className="h-3.5 w-3.5 text-primary" />
-            <span className="font-mono text-xs text-muted-foreground">{label}</span>
+          <div className="flex min-w-0 items-center gap-3">
+            <Terminal className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span className="truncate font-mono text-xs text-muted-foreground">{label}</span>
           </div>
         )}
-        <Button variant="ghost" size="sm" onClick={copy} className="h-7 gap-1.5 text-xs">
+        <Button variant="ghost" size="sm" onClick={copy} className="h-7 shrink-0 gap-1.5 text-xs">
           {copied ? (
             <Check className="h-3.5 w-3.5 text-aurora-mint" />
           ) : (
@@ -132,10 +134,11 @@ export function CodeBlock({
       >
         <SyntaxHighlighter
           language={current.language}
-          style={vscDarkPlus}
+          style={resolvedTheme === "light" ? vs : vscDarkPlus}
           customStyle={{
             margin: 0,
             padding: 0,
+            border: 0,
             background: "transparent",
             fontSize: "14px",
             lineHeight: "1.6",

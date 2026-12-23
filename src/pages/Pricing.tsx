@@ -3,12 +3,11 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useRegistrarPrices } from "@/hooks/useRegistrarPrices";
 import Header from "@/components/Header";
 import RouteHead from "@/seo/RouteHead";
-import { Loader2, Shield, ShieldOff, Search, AlertTriangle } from "lucide-react";
+import { Loader2, Shield, ShieldOff, AlertTriangle } from "lucide-react";
 import { PromoCode } from "@/components/PromoCode";
-import { Input } from "@/components/ui/input";
 import { getRegistrarColor } from "@/lib/registrarColors";
 import { NetworkIcon, StoreIcon, CertificateIcon } from "@/components/StatIcons";
-import { PageMain, PageHeader, Section, Eyebrow, Stat, StatGrid, DataTable, type DataRowGroup } from "@/components/PageKit";
+import { PageMain, PageHeader, Section, Eyebrow, Stat, StatGrid, DataTable, ExtensionFilter, type DataRowGroup } from "@/components/PageKit";
 import { trackSiteEvent } from "@/lib/siteEvents";
 import { TLD_HUB_PATH, legacyTldHash, tldPath } from "@/lib/tldPages";
 import {
@@ -156,21 +155,7 @@ const Pricing = () => {
           </div>
         ) : (
           <>
-            {/* Sticky filter bar — pinned right under the 4 rem header */}
-            <div className="sticky top-16 z-30 -mx-4 mb-6 border-y border-border/60 bg-background/85 px-4 py-3 backdrop-blur-xl sm:mx-0 sm:rounded-2xl sm:border">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative w-full sm:max-w-xs">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Filter extensions — try io, ai, shop"
-                    aria-label="Filter TLDs"
-                    className="h-10 pl-9"
-                  />
-                </div>
-              </div>
-            </div>
+            <ExtensionFilter value={query} onChange={setQuery} shown={summaryRows.length} total={allSummaries.length} />
 
             {/* Summary table — one row per TLD, cheapest registrar for each action */}
             <Section
@@ -185,7 +170,7 @@ const Pricing = () => {
                 rows={summaryRows}
                 groups={summaryGroups}
                 rowKey={(s) => s.tld}
-                minWidth="820px"
+                minWidth="920px"
                 columns={[
                   {
                     header: "Domain",

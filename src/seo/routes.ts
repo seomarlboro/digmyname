@@ -86,7 +86,7 @@ const staticMcp = `
 <h1>Domain availability inside every LLM — MCP server, Claude Skill and Custom GPT</h1>
 <p>domain-check-skills-mcp is a free, MIT-licensed Model Context Protocol server on npm. It gives Claude, Cursor, Windsurf, Continue, Zed, ChatGPT and any MCP-compatible client four tools: check_domain (availability, premium flag, cheapest registrar and buy link), search_domains (one name across the most popular TLDs), compare_registrars (registration, renewal and 3-year totals per registrar) and get_domain_age (registration year and expiry via RDAP).</p>
 <p>Install with one command in Claude Code: <code>claude mcp add domain-check -- npx -y domain-check-skills-mcp</code>. No API key, no account.</p>
-<p><a href="https://github.com/seomarlboro/domain-check-skills">Source on GitHub</a> · <a href="/api">HTTP API</a></p>`;
+<p><a href="https://github.com/seomarlboro/digmyname/tree/main/mcp">Source on GitHub</a> · <a href="/api">HTTP API</a></p>`;
 
 const staticApi = `
 <h1>Free domain availability API for agents and humans</h1>
@@ -104,7 +104,7 @@ const staticTerms = `
 
 const staticContact = `
 <h1>Contact DigMyName</h1>
-<p>Email hello@digmyname.com for questions, feedback and privacy requests. To report a wrong availability status or price, send the domain name, what DigMyName showed, and what the registrar or registry shows — by email, or as a public issue at github.com/seomarlboro/digmyname/issues. Problems with the MCP server go to github.com/seomarlboro/domain-check-skills/issues.</p>
+<p>Email hello@digmyname.com for questions, feedback and privacy requests. To report a wrong availability status or price, send the domain name, what DigMyName showed, and what the registrar or registry shows — by email, or as a public issue at github.com/seomarlboro/digmyname/issues. Problems with the MCP server go to the same place.</p>
 <p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a></p>`;
 
 const staticFavorites = `

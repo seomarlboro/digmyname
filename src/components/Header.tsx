@@ -57,7 +57,7 @@ const Header = () => {
             <span className="logo-text text-foreground">DigMyName</span>
           </Link>
 
-          <nav className="nav-rail hidden md:flex" aria-label="Primary">
+          <nav className="hidden items-center gap-3 md:flex lg:gap-6" aria-label="Primary">
             {navItems.map((item) => {
               const active = isActive(item, pathname);
               return (
@@ -65,7 +65,9 @@ const Header = () => {
                   key={item.to}
                   to={item.to}
                   aria-current={active ? "page" : undefined}
-                  className="nav-link"
+                  className={`whitespace-nowrap text-sm font-medium transition-colors hover:text-foreground lg:text-base ${
+                    active ? "text-foreground underline decoration-mint/70 decoration-2 underline-offset-8" : "text-muted-foreground"
+                  }`}
                 >
                   {item.label}
                 </Link>
@@ -91,7 +93,7 @@ const Header = () => {
               variant="ghost"
               size="icon"
               className="text-muted-foreground"
-              onClick={(e) => revealTheme(e.currentTarget, () => setTheme(nextTheme))}
+              onClick={(e) => (pathname === "/" ? setTheme(nextTheme) : revealTheme(e.currentTarget, () => setTheme(nextTheme)))}
               aria-label={`Switch to ${nextTheme} theme`}
               title={`Switch to ${nextTheme} theme`}
             >
@@ -120,7 +122,7 @@ const Header = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                className="gap-1.5 px-3 text-muted-foreground sm:px-4"
+                className="gap-1.5 text-muted-foreground"
                 onClick={() => setAuthOpen(true)}
                 aria-label="Sign in"
               >

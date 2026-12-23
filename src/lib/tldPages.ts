@@ -492,7 +492,8 @@ export function buildHub(snapshot: TldSnapshot, now = Date.now()): TldHub {
     newestVerifiedAt,
     h1: `Domain prices by extension`,
     lede: `Registration and renewal prices for ${count} extensions, each tracked at ${range} of the ${registrars.length} registrars we follow — ${full} at all ${registrars.length}. Each one has its own page with every tracked registrar's price, renewal traps and verification dates. ${compared} are tracked at two or more registrars, ${single} at one only.`,
-    title: `Domain prices by extension: ${count} TLDs, ${range} registrars each`,
+    // The snapshot is empty in `vite dev` and when the build could not read the table.
+    title: count ? `Domain prices by extension: ${count} TLDs, ${range} registrars each` : "Domain prices by extension",
     description: `Register and renew prices for ${count} domain extensions, each tracked at ${range} of ${registrars.length} registrars \u2014 ${full} at all ${registrars.length}. Each has its own page with prices and dates.`,
   };
 }
