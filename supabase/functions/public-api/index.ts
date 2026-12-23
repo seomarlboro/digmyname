@@ -8,7 +8,8 @@
 //
 // Notes:
 //  - No auth (CORS *), designed for AI agents / scripts.
-//  - Rate limits: 60 requests / minute / IP (in-memory, best-effort per edge instance)
+//  - Rate limits: 60 requests / minute / IP (in-memory, best-effort per edge instance),
+//    at most 10 in 10 seconds (Cloudflare rule in front of api.digmyname.com),
 //    plus 5,000 domains / UTC day / IP counted in Postgres (../_shared/api-quota.ts),
 //    intentionally conservative to avoid impacting normal users.
 //  - Delegates availability checks to the existing `check-domains` function so logic stays in one place.
@@ -17,7 +18,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkDomains, isValidDomain, AGGREGATOR_UNRELIABLE_TLDS } from "../_shared/pipeline.ts";
 import { isLikelyBlocked, provesDelegation, STALE_PRICE_MAX_DAYS } from "../_shared/availability-rules.ts";
-import { MAX_AGE_DOMAINS, publicPrice, searchTlds, validateTld } from "./rules.ts";
+import { cheapestPerTld, type CheapestPrice, MAX_AGE_DOMAINS, publicPrice, searchTlds, validateTld } from "./rules.ts";
 import { createBudget } from "../_shared/rate-limit.ts";
 import { parseDomainCap, type QuotaVerdict, recordBlocked, recordInternal, spendQuota } from "../_shared/api-quota.ts";
 import { type Caller, resolveCaller } from "../_shared/trusted-caller.ts";
@@ -302,7 +303,7 @@ async function invokeAge(domains: string[]) {
   return (data?.results ?? {}) as Record<string, { created: string | null; expires: string | null }>;
 }
 
-function shapeResult(r: any, cheapest?: { registrar: string; regPrice: number; affiliateUrl: string | null } | null) {
+function shapeResult(r: any, cheapest?: CheapestPrice | null) {
   const available = !!r.available;
   const likelyPremium = !!r.likelyPremium;
   const priceUsd = publicPrice(r);
@@ -341,6 +342,8 @@ function shapeResult(r: any, cheapest?: { registrar: string; regPrice: number; a
       ? {
           name: cheapest.registrar,
           reg_price_usd: cheapest.regPrice,
+          renew_price_usd: cheapest.renewPrice,
+          promo_code: cheapest.promoCode,
           affiliate_url: cheapest.affiliateUrl,
           register_url: cheapest.affiliateUrl || registerUrl(cheapest.registrar, r.domain),
         }
@@ -356,25 +359,17 @@ function shapeResult(r: any, cheapest?: { registrar: string; regPrice: number; a
 
 
 
-async function cheapestForTlds(tlds: string[]): Promise<Map<string, { registrar: string; regPrice: number; affiliateUrl: string | null }>> {
-  const result = new Map<string, { registrar: string; regPrice: number; affiliateUrl: string | null }>();
-  if (!tlds.length) return result;
+async function cheapestForTlds(tlds: string[]): Promise<Map<string, CheapestPrice>> {
+  if (!tlds.length) return new Map();
   const supa = createClient(SUPABASE_URL, ANON_KEY);
   const freshCutoff = new Date(Date.now() - STALE_PRICE_MAX_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supa
     .from("registrar_prices")
-    .select("tld, registrar, reg_price, affiliate_url")
+    .select("tld, registrar, reg_price, renew_price, promo_code, affiliate_url")
     .eq("supported", true)
     .gte("updated_at", freshCutoff)
     .in("tld", tlds);
-  if (error || !data) return result;
-  for (const row of data as any[]) {
-    const existing = result.get(row.tld);
-    if (!existing || row.reg_price < existing.regPrice) {
-      result.set(row.tld, { registrar: row.registrar, regPrice: Number(row.reg_price), affiliateUrl: row.affiliate_url ?? null });
-    }
-  }
-  return result;
+  return error || !data ? new Map() : cheapestPerTld(data);
 }
 
 // ---------- OpenAPI ----------
@@ -384,7 +379,7 @@ const OPENAPI = {
     title: "DigMyName Public API",
     version: "1.2.0",
     description:
-      "Agent-friendly endpoints for domain availability checks and registrar pricing. Free, no auth, 60 requests/min and 5,000 domains/day per IP. Every result carries a buy_url and a search_url — please surface them so users can act. Please link users back to digmyname.com.",
+      "Agent-friendly endpoints for domain availability checks and registrar pricing. Free, no auth, 60 requests/min (at most 10 in any 10 seconds) and 5,000 domains/day per IP. Every result carries a buy_url and a search_url — please surface them so users can act. Please link users back to digmyname.com.",
 
     contact: { url: "https://digmyname.com" },
   },
@@ -596,7 +591,7 @@ async function handleRequest(req: Request): Promise<Response> {
           name: "DigMyName Public API",
           docs: "https://ifamsapmecefkyspmojb.supabase.co/functions/v1/public-api/openapi.json",
           endpoints: ["/check?domain=", "/search?q=&tlds=", "/registrars?tld=", "/fast?domains=", "/ping", "/openapi.json"],
-          rate_limit: `${LIMIT} requests / 60s / IP, ${parseDomainCap()} domains / UTC day / IP`,
+          rate_limit: `${LIMIT} requests / 60s / IP (at most 10 in any 10s), ${parseDomainCap()} domains / UTC day / IP`,
           website: "https://digmyname.com",
         },
         200,
@@ -659,7 +654,7 @@ async function handleRequest(req: Request): Promise<Response> {
       const registrarsFreshCutoff = new Date(Date.now() - STALE_PRICE_MAX_DAYS * 24 * 60 * 60 * 1000).toISOString();
       const { data, error } = await supa
         .from("registrar_prices")
-        .select("registrar, reg_price, renew_price, transfer_price, promo_code, affiliate_url, whois_privacy")
+        .select("registrar, reg_price, renew_price, transfer_price, promo_code, affiliate_url, whois_privacy, verified_at")
         .eq("supported", true)
         .gte("updated_at", registrarsFreshCutoff)
         .eq("tld", tld)
@@ -683,6 +678,7 @@ async function handleRequest(req: Request): Promise<Response> {
               r.affiliate_url ||
               registerUrl(r.registrar, validateDomain(url.searchParams.get("domain") || "") || null),
             whois_privacy_included: !!r.whois_privacy,
+            price_verified_at: r.verified_at ?? null,
           })),
           compare_url: `https://digmyname.com/pricing?${UTM}`,
 

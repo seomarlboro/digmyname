@@ -46,7 +46,7 @@ Transport: `stdio`. Requires Node.js 18+.
 | --- | --- | --- | --- |
 | `DIGMYNAME_API_BASE` | No | `https://api.digmyname.com/functions/v1/public-api` | Override the API endpoint (e.g. to bypass the edge cache or self-host). |
 
-No credentials are needed. Rate limit: 60 requests / minute / IP.
+No credentials are needed. Rate limit: 60 requests / minute / IP, at most 10 in any 10 seconds; the server spaces its own requests.
 
 ## Verify the install
 

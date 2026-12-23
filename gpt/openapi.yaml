@@ -1,0 +1,104 @@
+openapi: 3.1.0
+info:
+  title: DigMyName domain check
+  description: Live domain availability and registrar prices. Free, no key.
+  version: "1.0.0"
+servers:
+  - url: https://api.digmyname.com/functions/v1/public-api
+paths:
+  /check:
+    get:
+      operationId: checkDomain
+      summary: Check whether one domain is available
+      parameters:
+        - { name: domain, in: query, required: true, description: "Full domain, e.g. myidea.com", schema: { type: string } }
+      responses:
+        "200":
+          description: Availability, price and links for the domain
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { $ref: "#/components/schemas/Domain" }
+  /search:
+    get:
+      operationId: searchDomains
+      summary: Check one name across several extensions
+      parameters:
+        - { name: q, in: query, required: true, description: "The name without an extension", schema: { type: string } }
+        - { name: tlds, in: query, required: false, description: "Comma-separated extensions, up to 12, e.g. com,io,ai", schema: { type: string } }
+      responses:
+        "200":
+          description: One result per extension
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/Domain" }
+  /registrars:
+    get:
+      operationId: compareRegistrars
+      summary: Compare registrar prices for one extension
+      parameters:
+        - { name: tld, in: query, required: true, description: "Extension without the dot, e.g. com", schema: { type: string } }
+      responses:
+        "200":
+          description: Registrars, lowest first-year price first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registrars:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        reg_price_usd: { type: number }
+                        renew_price_usd: { type: number }
+                        three_year_total_usd: { type: number }
+                        promo_code: { type: [string, "null"] }
+                        register_url: { type: [string, "null"] }
+  /age:
+    get:
+      operationId: getDomainAge
+      summary: Registration and expiry date of a registered domain
+      parameters:
+        - { name: domain, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Dates, or null when the registry publishes none
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        domain: { type: string }
+                        created: { type: [string, "null"] }
+                        expires: { type: [string, "null"] }
+components:
+  schemas:
+    Domain:
+      type: object
+      properties:
+        domain: { type: string }
+        available: { type: boolean }
+        uncertain: { type: boolean, description: "True when the sources did not settle it: neither free nor taken" }
+        premium: { type: boolean }
+        price_unverified: { type: boolean, description: "Free, but the price of this name is not confirmed yet" }
+        registry_reserved: { type: boolean }
+        price_usd: { type: [number, "null"] }
+        for_sale: { type: boolean }
+        listing_url: { type: [string, "null"] }
+        buy_url: { type: [string, "null"] }
+        search_url: { type: [string, "null"] }

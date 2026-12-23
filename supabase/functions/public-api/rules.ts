@@ -44,3 +44,42 @@ export function publicPrice(r: PricedResult): number | null {
   if (r.premium) return r.premiumUnverified ? null : r.price;
   return r.likelyPremium ? null : r.price;
 }
+
+export interface PriceRow {
+  tld: string;
+  registrar: string;
+  reg_price: number | string;
+  renew_price?: number | string | null;
+  promo_code?: string | null;
+  affiliate_url?: string | null;
+}
+
+export interface CheapestPrice {
+  registrar: string;
+  regPrice: number;
+  renewPrice: number | null;
+  promoCode: string | null;
+  affiliateUrl: string | null;
+}
+
+/**
+ * Lowest first-year price per extension. The renewal price and the promo code
+ * travel with it: "$4.18" alone is misleading when it needs a code and the
+ * second year costs $6.73.
+ */
+export function cheapestPerTld(rows: readonly PriceRow[]): Map<string, CheapestPrice> {
+  const best = new Map<string, CheapestPrice>();
+  for (const row of rows) {
+    const regPrice = Number(row.reg_price);
+    const known = best.get(row.tld);
+    if (known && known.regPrice <= regPrice) continue;
+    best.set(row.tld, {
+      registrar: row.registrar,
+      regPrice,
+      renewPrice: row.renew_price == null ? null : Number(row.renew_price),
+      promoCode: row.promo_code || null,
+      affiliateUrl: row.affiliate_url ?? null,
+    });
+  }
+  return best;
+}

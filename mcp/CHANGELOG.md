@@ -5,7 +5,25 @@ All notable changes to `domain-check-skills-mcp`.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] — 2026-12-23
+
+### Fixed
+- **A burst of checks no longer fails.** More than 10 requests in 10 seconds from one address are refused in front of the API; the client retried after 0.3 s, was refused again and reported a "60 req/min" limit it had not hit. Requests are now spaced (8 per 10 seconds), a refusal is waited out for as long as `Retry-After` asks, and a queue longer than 45 s is refused at once with advice instead of hanging.
+- `search_domains` with more than 12 extensions checked the first 12 and said nothing. A longer list (up to 60) is now split into several requests, and anything not checked is named.
+- "$4.18/yr" was the first-year price. The answer now says `$4.18 first year with code COM67, then $6.73/yr` (the renewal and the code appear once the API sends them).
+- A bare word in `check_domain` gets an explanation instead of an API error; international names (`münchen.de`) are converted; spaces in a `search_domains` query are removed; extensions may be written with dots or separated by spaces.
+- Names registered before 1991 show their year.
+
+### Changed
+- `UNKNOWN` says why: the registry is refusing queries, the check ran out of time, the name matches a protected brand, or a registrar will not sell it.
+- `compare_registrars` prints the promo code a first-year price depends on, the transfer price, how many times the renewal exceeds the first year, the date a price was checked, and the cheapest registrar over three years.
+- Tools carry titles and read-only annotations, so a client can run them without asking each time; the server sends short usage instructions.
+- Identical calls made at the same moment share one request.
+- Current `@modelcontextprotocol/sdk` and `zod`; the previous lockfile had known vulnerabilities.
+
 ## [1.2.13] — 2026-11-21
+
+_Not published to npm on its own; its changes ship with 1.3.0._
 
 ### Changed
 - An available name whose price no registrar has confirmed yet now prints `price not confirmed (may be premium) — check at registrar` instead of printing no price line at all. Outside .com/.net/.org a registry can price a single name as premium (`online.store`: $6,823 for the first year), and a missing line invited the reader to assume the extension's standard price. Tool descriptions say the same.

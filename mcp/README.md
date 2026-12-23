@@ -81,8 +81,8 @@ No API key, no account, no config — it works right after install.
 | Tool | Description |
 | --- | --- |
 | `check_domain` | Availability, premium / likely-premium flags, cheapest registrar, direct buy link and registration year (when taken) for one domain. Says "price not confirmed (may be premium)" when no registrar has quoted the name yet, and "reserved by the registry" when it cannot be registered. |
-| `search_domains` | One name across many TLDs at once (defaults to a curated set of 11). Includes availability, buy link, the price once a registrar has confirmed it, and registration year for taken results. |
-| `compare_registrars` | Registration, renewal and 3-year totals per registrar for a TLD. |
+| `search_domains` | One name across many TLDs at once (defaults to a curated set of 11, up to 60 of your own). Includes availability, buy link, the price once a registrar has confirmed it, and registration year for taken results. |
+| `compare_registrars` | Registration, renewal, transfer and 3-year totals per registrar for a TLD, with the promo code when a price needs one. |
 | `get_domain_age` | Registration year and expiration date for a taken domain via RDAP. |
 
 ## Example prompts
@@ -98,7 +98,7 @@ No API key, no account, no config — it works right after install.
 
 ```
 acmeforge.io — AVAILABLE
-  cheapest: Porkbun $28.12/yr
+  cheapest: Porkbun $28.12 first year, then $51.80/yr
   buy: https://porkbun.com/checkout/search?q=acmeforge.io
   compare: https://digmyname.com/?q=acmeforge&utm_source=mcp&utm_medium=api&utm_campaign=domain-check-skills
 ```
@@ -111,7 +111,7 @@ Pricing comes from DigMyName's registrar price cache across 6 registrars and 50+
 
 Domain age is read from registry RDAP endpoints.
 
-Rate limit: 60 requests / minute / IP. Repeat lookups are served from the Cloudflare edge cache in about 0.1 s.
+Rate limit: 60 requests / minute / IP, at most 10 in any 10 seconds, and 5,000 domains / UTC day / IP. The server spaces its own requests to stay inside it, so a burst of checks takes longer instead of failing; one `search_domains` call covers many extensions in a single request. Repeat lookups are served from the Cloudflare edge cache in about 0.1 s.
 
 ## Configuration
 
