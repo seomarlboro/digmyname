@@ -1,12 +1,11 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { isValidDomain } from "../_shared/domain-name.ts";
 
 // ---------------------------------------------------------------------------
 // domain-age — returns the registration (creation) date for taken domains.
 // Lazy / non-blocking: the UI calls this AFTER search results render, so it
 // never adds latency to the availability check itself.
 // ---------------------------------------------------------------------------
-
-const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 // Registry RDAP endpoints for the most common zones — skips the rdap.org hop.
 const FAST_RDAP: Record<string, string> = {
@@ -65,6 +64,8 @@ async function fetchAge(domain: string): Promise<AgeInfo> {
     }
   }
 
+  // Two sources that timed out are not a fact about the domain: only a date is kept.
+  if (!value.created && !value.expires) return value;
   cache.set(domain, { value, expiresAt: Date.now() + TTL_MS });
   if (cache.size > 5000) {
     for (const [k, v] of cache) { if (v.expiresAt <= Date.now()) cache.delete(k); }
@@ -93,10 +94,10 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const raw = Array.isArray(body?.domains) ? body.domains : [];
     const domains = [...new Set(
-      raw
+      (raw as unknown[])
         .filter((d: unknown): d is string => typeof d === "string")
         .map((d: string) => d.trim().toLowerCase())
-        .filter((d: string) => d.length <= 253 && DOMAIN_RE.test(d))
+        .filter(isValidDomain)
     )].slice(0, 50);
 
     if (domains.length === 0) {
@@ -110,8 +111,9 @@ Deno.serve(async (req) => {
     const results: Record<string, AgeInfo> = {};
     domains.forEach((d, idx) => { results[d] = infos[idx]; });
 
+    const complete = infos.every((i) => i.created || i.expires);
     return new Response(JSON.stringify({ results }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" },
+      headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": complete ? "public, max-age=86400" : "no-store" },
     });
   } catch (e) {
     console.error("domain-age error", e instanceof Error ? e.message : String(e));

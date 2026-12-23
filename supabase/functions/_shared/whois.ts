@@ -106,14 +106,23 @@ export async function whoisQuery(domain: string, server: string, timeoutMs = 250
 
   let conn: Deno.TcpConn | undefined;
   let timedOut = false;
+  let giveUp: (e: Error) => void = () => {};
+  const expired = new Promise<never>((_, reject) => { giveUp = reject; });
+  expired.catch(() => {}); // the race below may be over by the time it fires
   const timer = setTimeout(() => {
     timedOut = true;
+    giveUp(new Error("whois timeout"));
     try { conn?.close(); } catch { /* already closed */ }
   }, timeoutMs);
   (globalThis as { Deno?: { unrefTimer?: (n: number) => void } }).Deno?.unrefTimer?.(timer as unknown as number);
 
   try {
-    conn = await connect({ hostname: server, port: 43 });
+    // The clock covers connecting too: a filtered port neither accepts nor
+    // refuses, and an unbounded connect() held the whole batch until the
+    // request's own budget ran out. A connection that arrives late is closed.
+    const connecting = connect({ hostname: server, port: 43 });
+    connecting.then((late) => { if (timedOut) try { late.close(); } catch { /* closed */ } }, () => {});
+    conn = await Promise.race([connecting, expired]);
     await conn.write(new TextEncoder().encode(`${domain}\r\n`));
 
     const chunks: Uint8Array[] = [];

@@ -1,7 +1,7 @@
 // Pure unit tests for the availability safeguards — NO network.
 // Run with: deno test supabase/functions/_shared/pipeline_test.ts
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { interpretDomainr, interpretRdap404, isLikelyBlocked } from "./availability-rules.ts";
+import { interpretDomainr, interpretRdap404, isLikelyBlocked, provesDelegation } from "./availability-rules.ts";
 import { checkDomains, isLikelyPremium, porkbunRenewalPrice, registrarMoney, trustsAggregator404, willEscalateToThirdSignal, type DomainCheckResult } from "./pipeline.ts";
 
 // ---- interpretDomainr -------------------------------------------------------
@@ -1222,3 +1222,72 @@ Deno.test({ name: "cache version: a row written by the previous version (5) is i
   }
 } });
 
+
+// ---- Backend audit 2026-12-23 ------------------------------------------------
+
+Deno.test({ name: "premium: a stored promotion is not the standard price — today's regular price of an ordinary name is not premium", sanitizeOps: false, sanitizeResources: false, fn: () => withRegistrarKeys(() => withoutThirdSignal(async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = quoteStub({ "uvwx.store": aiQuote("43.77", "no"), "yzab.store": aiQuote("400.00", "no") });
+  try {
+    const { supabase } = recordingSupabase(async (t) => ({ data: t === "registrar_prices" ? [{ tld: "store", registrar: "Porkbun", reg_price: 2.57, renew_price: 43.77 }] : [], error: null }));
+    const rows = await checkDomains(["uvwx.store", "yzab.store"], { supabase, thirdSignalDeadlineAt: Date.now() + 1000, registrarCatalog: COLD_CATALOG, registrarSells: () => true });
+    assertEquals(rows.map((r) => [r.domain, r.premium ?? false]), [["uvwx.store", false], ["yzab.store", true]]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+})) });
+
+Deno.test({ name: "input: repeated and mixed-case names are one name, one result, one cache row", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = stubNetwork(() => json200({}), []);
+  const { supabase, written } = recordingSupabase(async (t) => ({ data: t === "registrar_prices" ? PRICE_TABLE : [], error: null }));
+  try {
+    const rows = await checkDomains(["DupeName2612.com", "dupename2612.com", "sub.dupename2612.com"], { supabase, thirdSignalDeadlineAt: Date.now() + 1000 });
+    assertEquals(rows.map((r) => [r.domain, r.price]), [["dupename2612.com", 9.59]]);
+    assertEquals(written.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+} });
+
+Deno.test({ name: "price: a row nobody has re-read for 60 days is not printed", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = stubNetwork(() => json200({}), []);
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const { supabase } = recordingSupabase(async (t) => ({
+    data: t === "registrar_prices" ? [{ tld: "com", registrar: "A", reg_price: 1, updated_at: ago(61) }, { tld: "com", registrar: "B", reg_price: 9.59, updated_at: ago(3) }] : [],
+    error: null,
+  }));
+  try {
+    const rows = await checkDomains(["staleprice2612.com"], { supabase, thirdSignalDeadlineAt: Date.now() + 1000 });
+    assertEquals([rows[0].available, rows[0].price], [true, 9.59]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+} });
+
+Deno.test({ name: "price: a name still waiting in the cache is quoted by the next API call", sanitizeOps: false, sanitizeResources: false, fn: () => withRegistrarKeys(async () => {
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = stubNetwork(() => json200({ status: "SUCCESS", response: { avail: "yes", premium: "no", price: "10.18", regularPrice: "12.87" } }), calls);
+  const { supabase } = recordingSupabase(async (t) => ({ data: t === "registrar_prices" ? PRICE_TABLE : [], error: null }));
+  const ask = (room: number) => checkDomains(["stillwaiting.dev"], { supabase, thirdSignalDeadlineAt: Date.now() + 1000, quotePrices: "background", quoteCaller: "api", quoteBudget: mockBudget({ site: room, api: room }).budget, registrarSells: () => true });
+  try {
+    await ask(0); // no allowance left: the row is cached without a price
+    assertEquals(calls.length, 0);
+    await ask(25); // served from the cache, and the quote is made up for
+    assertEquals(calls.length, 1);
+    const settled = await ask(25);
+    assertEquals([settled[0].price, settled[0].priceUnverified ?? false, calls.length], [10.18, false, 1]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}) });
+
+Deno.test("provesDelegation: in a wildcard zone only the name's own NS record counts", () => {
+  const a = [{ name: "free.ws", type: 1, data: "64.70.19.203" }];
+  assertEquals(provesDelegation("free.ws", a), false);
+  assertEquals(provesDelegation("taken.ws", [{ name: "taken.ws.", type: 2, data: "ns1.example.net." }]), true);
+  assertEquals(provesDelegation("acme.com", [{ name: "acme.com", type: 1, data: "1.2.3.4" }]), true);
+  assertEquals(provesDelegation("acme.com", []), false);
+});

@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    const validOrder = domains.slice(0, 50).filter(isValidDomain);
+    const validOrder = [...new Set(domains.slice(0, 50).filter((d) => typeof d === "string").map((d) => d.toLowerCase()))].filter(isValidDomain);
     if (validOrder.length === 0) {
       return new Response(JSON.stringify({ error: "No valid domains provided" }), {
         status: 400,
@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
     // extensions with a premium tier come back `priceUnverified`, and the site
     // asks for their quotes here, in bulk, once the cards are on screen. Only this
     // request waits for the registrar; verdicts are taken from the cache.
-    const pipeline = checkDomains(domains, {
+    const pipeline = checkDomains(validOrder, {
       partialSink,
       thirdSignalDeadlineAt: Date.now() + THIRD_SIGNAL_WINDOW_MS,
       verifyPremium: verify,

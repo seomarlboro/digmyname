@@ -118,11 +118,14 @@ Deno.test("classifyAftermarket: Dan.com NS → Dan.com", () => {
   assertEquals(hit!.buildUrl("example.io"), "https://dan.com/buy-domain/example.io");
 });
 
-Deno.test("classifyAftermarket: Afternic / dnsowl NS → Afternic", () => {
-  const a = classifyAftermarket(["ns1.afternic.com"]);
-  const b = classifyAftermarket(["ns01.dnsowl.com"]);
-  assertEquals(a?.marketplace, "Afternic");
-  assertEquals(b?.marketplace, "Afternic");
+Deno.test("classifyAftermarket: Afternic NS → Afternic", () => {
+  assertEquals(classifyAftermarket(["ns1.afternic.com"])?.marketplace, "Afternic");
+});
+
+Deno.test("classifyAftermarket: a registrar's default nameservers are not a for-sale sign", () => {
+  // NameSilo's and Spaceship's defaults: names with a live site and mail were labelled "for sale".
+  assertEquals(classifyAftermarket(["ns1.dnsowl.com", "ns2.dnsowl.com"]), null);
+  assertEquals(classifyAftermarket(["launch1.spaceship.net", "launch2.spaceship.net"]), null);
 });
 
 Deno.test("classifyAftermarket: HugeDomains NS → HugeDomains", () => {

@@ -147,6 +147,9 @@ function holdsUncertainVerdict(data: unknown): boolean {
   // so such a response is not held here either: the next call may carry it.
   const unsettled = (r: Row | undefined) => r?.uncertain === true || r?.price_unverified === true;
   if (unsettled(d?.result)) return true;
+  // An /age row without a date may only mean the registry timed out: ask again next time.
+  const undated = (r: Row & { created?: string | null }) => r.created === null;
+  if (Array.isArray(d?.results) && d.results.some(undated)) return true;
   return Array.isArray(d?.results) && d.results.some(unsettled);
 }
 
@@ -178,13 +181,18 @@ async function api<T>(path: string): Promise<T> {
   throw lastError ?? new Error("Unknown API error");
 }
 
+/** A pasted URL → its domain. `www.` goes only when a whole domain is left: `www.com` is a name of its own. */
 function normalizeDomain(input: string): string {
-  return input
+  const host = input
     .trim()
     .toLowerCase()
-    .replace(/^(https?:\/\/)?(www\.)?/, "")
-    .split("/")[0]
-    .split(":")[0];
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .split(/[/?#]/)[0]
+    .split("@")
+    .pop()!
+    .split(":")[0]
+    .replace(/\.$/, "");
+  return /^www\.[^.]+\./.test(host) ? host.slice(4) : host;
 }
 
 function money(n: number | null | undefined): string {

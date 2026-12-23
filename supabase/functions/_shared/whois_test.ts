@@ -1,7 +1,7 @@
 // Parser tests for the free registry authority on .co / .me / .io.
 // Every fixture is a real answer captured from the registry on 2026-09-16.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { interpretWhois, WHOIS_SERVERS, whoisServerFor } from "./whois.ts";
+import { interpretWhois, WHOIS_SERVERS, whoisQuery, whoisServerFor } from "./whois.ts";
 
 const CO_FREE = `The queried object does not exist: DOMAIN NOT FOUND
 >>> Last update of WHOIS database: 2026-09-16T14:57:45.0Z <<<`;
@@ -81,4 +81,22 @@ Deno.test("whoisServerFor: only the zones where WHOIS replaces a paid call", () 
   assertEquals(whoisServerFor("acmeforge.agency"), undefined);
   assertEquals(whoisServerFor("acmeforge.com"), undefined);
   assertEquals(Object.keys(WHOIS_SERVERS).length, 3);
+});
+
+Deno.test("whoisQuery: the timeout covers connecting — a filtered port cannot hold the batch", async () => {
+  const real = Deno.connect;
+  let lateClosed = false;
+  let arrive: (c: unknown) => void = () => {};
+  (Deno as { connect: unknown }).connect = () => new Promise((r) => { arrive = r; });
+  try {
+    const started = Date.now();
+    assertEquals(await whoisQuery("acmeforge.co", "whois.registry.co", 60), "unknown");
+    assertEquals(Date.now() - started < 1000, true);
+    arrive({ close: () => { lateClosed = true; } });
+    await Promise.resolve();
+    await Promise.resolve();
+    assertEquals(lateClosed, true);
+  } finally {
+    (Deno as { connect: unknown }).connect = real;
+  }
 });

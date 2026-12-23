@@ -16,7 +16,8 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkDomains, isValidDomain, AGGREGATOR_UNRELIABLE_TLDS } from "../_shared/pipeline.ts";
-import { isLikelyBlocked } from "../_shared/availability-rules.ts";
+import { isLikelyBlocked, provesDelegation, STALE_PRICE_MAX_DAYS } from "../_shared/availability-rules.ts";
+import { MAX_AGE_DOMAINS, publicPrice, searchTlds, validateTld } from "./rules.ts";
 import { createBudget } from "../_shared/rate-limit.ts";
 import { parseDomainCap, type QuotaVerdict, recordBlocked, recordInternal, spendQuota } from "../_shared/api-quota.ts";
 import { type Caller, resolveCaller } from "../_shared/trusted-caller.ts";
@@ -41,10 +42,9 @@ const DEFAULT_TLDS = ["com", "io", "ai", "app", "dev", "co", "net", "org", "xyz"
 // Prices older than this are treated as untrusted and fall through to the
 // "Check price" state rather than being shown as fact. The weekly cron keeps
 // core TLDs fresh; only genuinely stale long-tail rows drop out.
-const STALE_PRICE_MAX_DAYS = 60;
+const INVALID_DOMAIN_HINT = "Use form 'name.tld', a-z 0-9 - only. Subdomains cannot be registered: ask about the name itself.";
 const MAX_SLD_LEN = 63;
 const SLD_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const TLD_RE = /^[a-z]{2,24}(?:\.[a-z]{2,24})?$/;
 
 // ---------- rate limiting (in-memory, per edge instance) ----------
 // Two budgets, logic in ../_shared/rate-limit.ts:
@@ -185,12 +185,6 @@ function validateSld(raw: string): string | null {
   return s;
 }
 
-function validateTld(raw: string): string | null {
-  const t = normalize(raw).replace(/^\./, "");
-  if (!TLD_RE.test(t)) return null;
-  return t;
-}
-
 // Runs the pipeline IN-PROCESS — no edge→edge invoke — so repeated checks are
 // served from the shared warm L1 cache inside this isolate.
 // Hard ceiling: no single request can hang beyond hardBudgetMs. On timeout we
@@ -311,14 +305,13 @@ async function invokeAge(domains: string[]) {
 function shapeResult(r: any, cheapest?: { registrar: string; regPrice: number; affiliateUrl: string | null } | null) {
   const available = !!r.available;
   const likelyPremium = !!r.likelyPremium;
-  // Don't expose a standard retail price for likely-premium names: the real
-  // registry price can be 10-1000x higher and must be verified first.
-  const priceOk = available && !likelyPremium && !r.priceUnverified && typeof r.price === "number";
+  const priceUsd = publicPrice(r);
   const premiumUnverified = !!r.premiumUnverified;
   // Available, and no registrar has yet said whether this very name is on the
   // registry's premium list: no price, no "cheapest registrar".
   const priceUnverified = available && !!r.priceUnverified;
-  const registrarOk = priceOk && cheapest;
+  // The registrar table holds standard prices; none of it applies to a premium name.
+  const registrarOk = priceUsd != null && !r.premium && cheapest;
   return {
     domain: r.domain,
     available,
@@ -337,9 +330,7 @@ function shapeResult(r: any, cheapest?: { registrar: string; regPrice: number; a
     // Not registered and not registerable: the registry holds the name back.
     // Always with `available: false`.
     registry_reserved: !available && !!r.reserved,
-    // Price only makes sense when the domain is actually available and not
-    // a heuristic premium candidate.
-    price_usd: priceOk ? r.price : null,
+    price_usd: priceUsd,
     for_sale: !!r.forSale,
     for_sale_via: r.forSaleVia || null,
     listing_url: r.listingUrl || null,
@@ -424,7 +415,10 @@ const OPENAPI = {
         summary: "Check a name across multiple TLDs",
         parameters: [
           { name: "q", in: "query", required: true, schema: { type: "string", example: "myname" } },
-          { name: "tlds", in: "query", required: false, schema: { type: "string", example: "com,io,ai" } },
+          {
+            name: "tlds", in: "query", required: false, schema: { type: "string", example: "com,io,ai" },
+            description: "Comma-separated, up to 12 per request. A longer list is cut to the first 12 and the answer says `truncated: true`.",
+          },
         ],
         responses: { "200": { description: "List of availability results" } },
       },
@@ -474,7 +468,7 @@ async function fastStatus(domain: string): Promise<{ available: boolean; uncerta
     let nxdomain = false;
     for (const data of answers) {
       if (!data) continue;
-      if (Array.isArray(data.Answer) && data.Answer.length > 0) {
+      if (provesDelegation(domain, data.Answer)) {
         return { available: false, uncertain: false };
       }
       if (data.Status === 3) nxdomain = true; // NXDOMAIN
@@ -532,7 +526,7 @@ async function handleRequest(req: Request): Promise<Response> {
       .map((d) => validateDomain(d))
       .filter((d): d is string => !!d)
       .slice(0, 24);
-    if (!domains.length) return json({ error: "invalid_domain", hint: "Use form 'name.tld', a-z 0-9 - only." }, 400);
+    if (!domains.length) return json({ error: "invalid_domain", hint: INVALID_DOMAIN_HINT }, 400);
     const fb = spendFastBudget(ip, domains.length);
     if (!fb.ok) {
       return json(
@@ -569,13 +563,14 @@ async function handleRequest(req: Request): Promise<Response> {
   const rlHeaders = { "X-RateLimit-Remaining": String(rl.remaining) };
 
   // Domains this request will ask about — what the daily quota counts.
-  // `/search` fans out over its TLD list; everything else is one name or none.
+  // `/search` fans out over its TLD list, `/age` over its name list.
+  const search = searchTlds(url.searchParams.get("tlds"), DEFAULT_TLDS);
+  const ageDomains =
+    path === "/age"
+      ? [...new Set((url.searchParams.get("domains") || url.searchParams.get("domain") || "").split(",").map(validateDomain).filter((d): d is string => !!d))].slice(0, MAX_AGE_DOMAINS)
+      : [];
   const askedDomains =
-    path === "/search"
-      ? Math.max(1, (url.searchParams.get("tlds")?.split(",").filter(Boolean).length) || DEFAULT_TLDS.length)
-      : path === "/check" || path === "/age"
-      ? 1
-      : 0;
+    path === "/search" ? Math.max(1, search.tlds.length) : path === "/age" ? Math.max(1, ageDomains.length) : path === "/check" ? 1 : 0;
   if (askedDomains > 0) {
     const quota = await chargeQuota(caller, askedDomains);
     if (quota) {
@@ -612,7 +607,7 @@ async function handleRequest(req: Request): Promise<Response> {
     if (path === "/check") {
       const raw = url.searchParams.get("domain") || "";
       const domain = validateDomain(raw);
-      if (!domain) return json({ error: "invalid_domain", hint: "Use form 'name.tld', a-z 0-9 - only." }, 400, rlHeaders);
+      if (!domain) return json({ error: "invalid_domain", hint: INVALID_DOMAIN_HINT }, 400, rlHeaders);
 
       const tld = domain.split(".").slice(1).join(".");
       const [results, cheap] = await Promise.all([
@@ -636,9 +631,7 @@ async function handleRequest(req: Request): Promise<Response> {
       const sld = validateSld(url.searchParams.get("q") || "");
       if (!sld) return json({ error: "invalid_query", hint: "1-63 chars, a-z 0-9 - only." }, 400, rlHeaders);
 
-      const rawTlds = (url.searchParams.get("tlds") || "").split(",").map((t) => t.trim()).filter(Boolean);
-      let tlds = rawTlds.length ? rawTlds.map(validateTld).filter((t): t is string => !!t) : DEFAULT_TLDS;
-      tlds = Array.from(new Set(tlds)).slice(0, 12); // cap to keep response cheap
+      const { tlds, truncated } = search;
       if (!tlds.length) return json({ error: "invalid_tlds" }, 400, rlHeaders);
 
       const domains = tlds.map((t) => `${sld}.${t}`);
@@ -652,7 +645,7 @@ async function handleRequest(req: Request): Promise<Response> {
         const tld = d.split(".").slice(1).join(".");
         return shapeResult(r, cheapest.get(tld) || null);
       });
-      const body = { query: sld, count: shaped.length, results: shaped };
+      const body = { query: sld, count: shaped.length, ...(truncated ? { truncated: true } : {}), results: shaped };
       const pricesOk = shaped.every((s) => !s.available || cheapest.has(s.domain.split(".").slice(1).join(".")));
       if (!shaped.some((s) => s.uncertain || s.price_unverified) && pricesOk) writeResponseCache(key, body);
       return json(body, 200, missHeaders);
@@ -700,13 +693,8 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (path === "/age") {
-      const raw = url.searchParams.get("domains") || url.searchParams.get("domain") || "";
-      const domains = raw
-        .split(",")
-        .map((d) => validateDomain(d))
-        .filter((d): d is string => !!d)
-        .slice(0, 50);
-      if (!domains.length) return json({ error: "invalid_domain", hint: "Use form 'name.tld', a-z 0-9 - only." }, 400, rlHeaders);
+      const domains = ageDomains;
+      if (!domains.length) return json({ error: "invalid_domain", hint: INVALID_DOMAIN_HINT }, 400, rlHeaders);
       const ages = await invokeAge(domains);
       const results = domains.map((d) => ({ domain: d, created: ages[d]?.created ?? null, expires: ages[d]?.expires ?? null }));
       return json({ count: results.length, results }, 200, rlHeaders);

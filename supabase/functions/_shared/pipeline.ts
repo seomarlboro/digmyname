@@ -11,6 +11,7 @@
 // the HTTP wrappers. Availability/pricing logic is unchanged.
 // ============================================================================
 import { registrarMoney } from "./money.ts";
+import { isValidDomain } from "./domain-name.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   hasRegistryPremiumTier,
@@ -19,6 +20,8 @@ import {
   isLikelyBlocked,
   shouldEscalateToDomainr,
   type DomainrStatusEntry,
+  provesDelegation,
+  STALE_PRICE_MAX_DAYS,
 } from "./availability-rules.ts";
 import { whoisQuery, whoisServerFor } from "./whois.ts";
 import { createQuoteBudget, retryAfterMs, type QuoteBudget, type QuoteCaller } from "./registrar-budget.ts";
@@ -243,7 +246,7 @@ async function dohProbe(endpoint: string, domain: string, timeoutMs: number, sig
     let nxdomain = false;
     for (const data of responses) {
       if (!data) continue;
-      if (Array.isArray(data.Answer) && data.Answer.length > 0) hasRecords = true;
+      if (provesDelegation(domain, data.Answer)) hasRecords = true;
       // Status 3 = NXDOMAIN
       if (data.Status === 3) nxdomain = true;
     }
@@ -306,6 +309,11 @@ async function checkDnsDoH(domain: string, signal?: AbortSignal): Promise<DnsSta
 // nameservers belong to a known marketplace / parking provider. If yes, the
 // domain is almost certainly listed for resale and we surface a direct
 // listing link instead of just saying "Taken".
+//
+// Only nameservers that exist to park or sell belong here. A registrar's
+// DEFAULT nameservers say where a name was bought, nothing more: until
+// 2026-12-23 `dnsowl.com` (NameSilo) and `spaceship.net` (Spaceship) were on
+// the list, and names running a live site and mail were labelled "for sale".
 // ---------------------------------------------------------------------------
 interface AftermarketHit {
   marketplace: string;
@@ -315,13 +323,11 @@ interface AftermarketHit {
 const AFTERMARKET_NS_PATTERNS: Array<[RegExp, AftermarketHit]> = [
   [/(^|\.)sedoparking\.com$/i,    { marketplace: "Sedo",         buildUrl: (d) => `https://sedo.com/search/?keyword=${encodeURIComponent(d)}&language=us` }],
   [/(^|\.)dan\.com$/i,            { marketplace: "Dan.com",      buildUrl: (d) => `https://dan.com/buy-domain/${d}` }],
-  [/(^|\.)(afternic|dnsowl)\.com$/i, { marketplace: "Afternic",  buildUrl: (d) => `https://www.afternic.com/domain/${d}` }],
+  [/(^|\.)afternic\.com$/i,       { marketplace: "Afternic",  buildUrl: (d) => `https://www.afternic.com/domain/${d}` }],
   [/(^|\.)hugedomains\.com$/i,    { marketplace: "HugeDomains",  buildUrl: (d) => `https://www.hugedomains.com/domain_profile.aspx?d=${d.split(".").slice(0, -1).join(".")}&e=${d.split(".").pop()}` }],
   [/(^|\.)domainmarket\.com$/i,   { marketplace: "DomainMarket", buildUrl: (d) => `https://www.domainmarket.com/buynow/${d}` }],
   [/(^|\.)uniregistrymarket\.link$/i, { marketplace: "Uniregistry", buildUrl: (d) => `https://uniregistry.com/market/domain/${d}` }],
   [/(^|\.)(atom|squadhelp)\.com$/i, { marketplace: "Atom.com",   buildUrl: (d) => `https://www.atom.com/name/${d.split(".")[0]}` }],
-  // Spaceship marketplace parks listed domains on launch{1,2}.spaceship.net
-  [/(^|\.)spaceship\.net$/i,      { marketplace: "Spaceship",    buildUrl: (d) => `https://www.spaceship.com/domain-search/?query=${encodeURIComponent(d)}` }],
   [/(^|\.)(bodis|parkingcrew|above|saw|namebright|fabulous|voodoo|undeveloped|parklogic)\.(com|net|link)$/i, { marketplace: "Aftermarket", buildUrl: (d) => `https://www.afternic.com/domain/${d}` }],
 ];
 
@@ -1035,15 +1041,7 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>
   return out;
 }
 
-export function isValidDomain(domain: string): boolean {
-  if (typeof domain !== "string" || domain.length === 0 || domain.length > 253) return false;
-  // Allow punycode IDN labels (xn--…) — the previous `(?!.*--)` guard rejected them.
-  const re = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(xn--[a-z0-9-]{2,59}|[a-z]{2,63})$/i;
-  if (!re.test(domain)) return false;
-  return domain
-    .split(".")
-    .every((l) => l.length >= 1 && l.length <= 63 && !l.startsWith("-") && !l.endsWith("-"));
-}
+export { isValidDomain };
 
 
 // Tiered cache TTL (P4).
@@ -1265,6 +1263,8 @@ function registrarRefusal(r: DomainCheckResult, isFact = true): DomainCheckResul
   };
 }
 
+interface RegistrarStandard { price: number; regular: number }
+
 /**
  * What a registrar's answer makes of a name the base pass read as available.
  *
@@ -1286,9 +1286,10 @@ function registrarRefusal(r: DomainCheckResult, isFact = true): DomainCheckResul
 function applyRegistrarQuote(
   r: DomainCheckResult,
   pb: PorkbunResult,
-  /** The registrar's own standard first-year price for this extension, when it is
-   *  KNOWN (loaded catalog, else its row in our price table). `undefined` = not known. */
-  registrarStandard: number | undefined,
+  /** What the registrar charges for a standard name on this extension, when it is
+   *  KNOWN (loaded catalog, else its row in our price table): `price` for the
+   *  first year, `regular` without any promotion. `undefined` = not known. */
+  registrarStandard: RegistrarStandard | undefined,
   plainName: boolean,
   /** The registrar is known to sell this extension, so a refusal is about the name. */
   refusalIsFact: boolean,
@@ -1299,9 +1300,9 @@ function applyRegistrarQuote(
   // standard price is unknown the price proves nothing: until 2026-11-21 any
   // quote of $50 or more then read as premium, and with the catalog still
   // loading that made standard `.ai` names ($82.70) premium about half the time.
-  const isPremium = pb.premium || (pb.price != null && registrarStandard != null && pb.price > registrarStandard * 2);
+  const isPremium = pb.premium || (pb.price != null && registrarStandard != null && pb.price > registrarStandard.regular * 2);
   if (plainName && !isPremium) return { ...r, priceUnverified: undefined };
-  const price = isPremium ? pb.price : (pb.price ?? registrarStandard ?? r.price);
+  const price = isPremium ? pb.price : (pb.price ?? registrarStandard?.price ?? r.price);
   return {
     ...r,
     checkedVia: "porkbun",
@@ -1463,7 +1464,9 @@ export async function checkDomains(
 
 
 
-  const batch = domains.slice(0, 50).filter(isValidDomain);
+  // Names are case-insensitive and one row per name is all the cache can take:
+  // a repeated name made Postgres reject the whole batch's write.
+  const batch = [...new Set(domains.slice(0, 50).filter((d) => typeof d === "string").map((d) => d.toLowerCase()))].filter(isValidDomain);
   if (batch.length === 0) return [];
   const forced = deps.verifyPremium ?? new Set<string>();
   const quoteMode = deps.quotePrices;
@@ -1794,27 +1797,37 @@ export async function checkDomains(
   const neededTlds = [...new Set(fresh.filter((r) => r.available && r.price == null).map((r) => tldOf(r.domain)))];
   const dbPrice = new Map<string, number>();
   /** The quoting registrar's own row in our price table, per extension. */
-  const dbRegistrarPrice = new Map<string, number>();
+  const dbRegistrarPrice = new Map<string, RegistrarStandard>();
   if (neededTlds.length > 0) {
     const { data: priceRows } = await supabase
       .from("registrar_prices")
-      .select("tld, registrar, reg_price")
+      .select("tld, registrar, reg_price, renew_price, updated_at")
       .eq("supported", true)
       .in("tld", neededTlds);
+    // Same age limit as the public API and the site: past it a price is history, not an offer.
+    const freshSince = Date.now() - STALE_PRICE_MAX_DAYS * 24 * 60 * 60 * 1000;
     for (const row of priceRows ?? []) {
       const v = Number(row.reg_price);
       if (!Number.isFinite(v)) continue;
+      if (row.updated_at && Date.parse(row.updated_at) < freshSince) continue;
       const cur = dbPrice.get(row.tld);
       if (cur == null || v < cur) dbPrice.set(row.tld, v);
-      if (row.registrar === "Porkbun") dbRegistrarPrice.set(row.tld, v);
+      // A stored first-year price may be last week's promotion. Compared with it,
+      // today's regular price of an ordinary name looks "premium"; the renewal
+      // is what the registrar charges when nothing is on sale.
+      if (row.registrar === "Porkbun") dbRegistrarPrice.set(row.tld, { price: v, regular: Math.max(v, Number(row.renew_price) || 0) });
     }
   }
   /** What the registrar itself charges for a standard name on this extension:
    *  its loaded catalog, else its row in our price table (the site's extensions
    *  are all there, so a catalog still loading does not leave them unknown),
    *  else unknown. */
-  const registrarStandardFor = (domain: string) =>
-    pricing.get(tldOf(domain))?.registration ?? dbRegistrarPrice.get(tldOf(domain));
+  const registrarStandardFor = (domain: string): RegistrarStandard | undefined => {
+    const live = pricing.get(tldOf(domain));
+    return live?.registration != null
+      ? { price: live.registration, regular: Math.max(live.registration, live.renewal ?? 0) }
+      : dbRegistrarPrice.get(tldOf(domain));
+  };
   /** The extension's standard first-year price: the cheapest registrar we track,
    *  else the registrar catalog, else what the registrar just quoted. */
   const standardPriceFor = (domain: string, quoted?: number) =>
@@ -1927,7 +1940,10 @@ export async function checkDomains(
   if (quoteMode === "background" && porkbun) {
     // Nobody is waiting for this quote. It takes only what the site has left
     // of the allowance, and when there is nothing left it simply does not run.
-    const later = fresh
+    // A cached row can still be waiting too: the quote it was promised may never
+    // have run (no allowance left, isolate gone), so repeat calls ask again.
+    const waitingInCache = [...cachedMap.values()].filter((r) => r.priceUnverified === true);
+    const later = [...fresh, ...waitingInCache]
       .filter((r) => r.available && !r.uncertain && r.priceUnverified === true && quotable(r) && !quotingNow.has(r.domain))
       .slice(0, Math.min(PORKBUN_BULK_MAX, budget.room(quoteCaller)));
     if (later.length > 0) {

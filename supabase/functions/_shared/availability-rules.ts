@@ -220,3 +220,24 @@ export function hasRegistryPremiumTier(domainOrTld: string): boolean {
   const tld = dot === -1 ? s : s.slice(dot + 1);
   return tld !== "" && !FLAT_PRICE_TLDS.has(tld);
 }
+
+/**
+ * Zones whose nameservers answer EVERY name, registered or not (measured over
+ * the whole IANA list on 2026-12-23). An address there proves nothing.
+ */
+const WILDCARD_ZONES = new Set(["ph", "vg", "ws", "merck", "xn--fiqs8s", "xn--fiqz9s", "xn--ngbrx", "xn--node"]);
+
+/**
+ * Does a DNS answer prove that `domain` is registered? Any record does — except
+ * in a wildcard zone, where only the name's own NS record counts. Without one
+ * the DNS signal there is "don't know", never "taken" and never "free".
+ */
+export function provesDelegation(domain: string, answer: unknown): boolean {
+  if (!Array.isArray(answer) || answer.length === 0) return false;
+  const name = domain.toLowerCase();
+  if (!WILDCARD_ZONES.has(name.slice(name.lastIndexOf(".") + 1))) return true;
+  return answer.some((a: { name?: string; type?: number }) => a?.type === 2 && String(a.name ?? "").replace(/\.$/, "").toLowerCase() === name);
+}
+
+/** Prices not re-read within this many days are not shown as fact anywhere. */
+export const STALE_PRICE_MAX_DAYS = 60;
