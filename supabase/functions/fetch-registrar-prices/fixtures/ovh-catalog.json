@@ -1,0 +1,324 @@
+{
+ "catalogId": 10003,
+ "locale": {
+  "currencyCode": "USD",
+  "subsidiary": "WE",
+  "taxRate": 0
+ },
+ "plans": [
+  {
+   "planCode": "com",
+   "invoiceName": ".com",
+   "addonFamilies": [],
+   "product": "com-product",
+   "pricings": [
+    {
+     "mode": "create-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 999000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 1649000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 0,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 5659000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 999000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 1649000000,
+     "promotions": []
+    }
+   ]
+  },
+  {
+   "planCode": "agency",
+   "invoiceName": ".agency",
+   "addonFamilies": [],
+   "product": "agency-product",
+   "pricings": [
+    {
+     "mode": "create-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 2880000000,
+     "promotions": [
+      {
+       "description": "Promo .AGENCY until 31/12/2026",
+       "discount": {
+        "value": 2188000000,
+        "formattedValue": "$21.88 USD",
+        "tax": 0
+       },
+       "duration": null,
+       "context": "standard",
+       "customFieldValues": [],
+       "endDate": "2026-12-31T23:59:59+01:00",
+       "formattedValue": "$6.92 USD",
+       "globalQuantity": null,
+       "isForTestingPurpose": false,
+       "isGlobalQuantityLimited": false,
+       "minimumDuration": 1,
+       "name": "domain_agency_create_promo_2026",
+       "quantity": null,
+       "startDate": "2026-01-01T00:00:00+01:00",
+       "tags": null,
+       "total": {
+        "value": 692000000,
+        "formattedValue": "$6.92 USD",
+        "tax": 0
+       },
+       "type": "forced_amount",
+       "value": 692000000
+      }
+     ]
+    },
+    {
+     "mode": "create-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 3009000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 0,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 7299000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 2949000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 3009000000,
+     "promotions": []
+    }
+   ]
+  },
+  {
+   "planCode": "ai",
+   "invoiceName": ".ai",
+   "addonFamilies": [],
+   "product": "ai-product",
+   "pricings": [
+    {
+     "mode": "create-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 7739000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 13079000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "create-premium",
+     "capacities": [
+      "dynamic",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 99999900000000,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 0,
+     "promotions": []
+    },
+    {
+     "mode": "restore-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 28009000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "installation",
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 14356000000,
+     "promotions": []
+    },
+    {
+     "mode": "transfer-default",
+     "capacities": [
+      "renew"
+     ],
+     "interval": 12,
+     "intervalUnit": "month",
+     "price": 13079000000,
+     "promotions": []
+    }
+   ]
+  }
+ ],
+ "products": [],
+ "addons": [],
+ "planFamilies": []
+}

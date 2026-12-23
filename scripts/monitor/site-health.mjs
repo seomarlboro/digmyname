@@ -140,48 +140,38 @@ async function checkReferenceDomain(domain, expectation) {
   return { check: `domain ${domain} (expect ${expectation})`, url, ok, ms, detail };
 }
 
+/** The registrars a weekly run reads. One of them going quiet is an incident of its own. */
+const PRICE_REGISTRARS = ["Porkbun", "Cloudflare", "Namecheap", "Spaceship", "GoDaddy", "OVHcloud"];
+
+/**
+ * One check per registrar. The gate used to be the single freshest row of the
+ * table, so Porkbun alone kept it green while OVHcloud (from September) and then
+ * four more registrars (from 2026-12-13) had stopped refreshing.
+ */
 async function checkPriceFreshness() {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    return { check: "price freshness", ok: null, ms: 0, detail: "skipped — VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY not set" };
+    return [{ check: "price freshness", ok: null, ms: 0, detail: "skipped — VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY not set" }];
   }
-  const headers = { apikey: SUPABASE_ANON_KEY };
-  const cutoff = new Date(Date.now() - STALE_AFTER_DAYS * 24 * 60 * 60 * 1000).toISOString();
-
-  const { ms, value, error } = await timed(async () => {
-    const freshestRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/registrar_prices?select=verified_at&supported=eq.true&verified_at=not.is.null&order=verified_at.desc&limit=1`,
-      { headers, signal: withTimeout(HTTP_TIMEOUT_MS) },
-    );
-    if (!freshestRes.ok) throw new Error(`HTTP ${freshestRes.status} (freshest)`);
-    const freshest = await freshestRes.json();
-
-    // Informational only: tld-list.com's pricing API has been paused since
-    // 2026-09-11 (docs §5), so some registrar rows are expected to run stale
-    // while the scraper fallback rotates through the catalog — that is a
-    // known, owner-accepted state, not a page for this monitor. The gate below
-    // is on the FRESHEST row: if even the most recently verified price is
-    // older than the site's own stale threshold, the refresh pipeline itself
-    // has stopped, which is worth paging on.
-    const staleCountRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/registrar_prices?select=id&supported=eq.true&verified_at=lt.${encodeURIComponent(cutoff)}`,
-      { headers: { ...headers, Prefer: "count=exact" }, signal: withTimeout(HTTP_TIMEOUT_MS) },
-    );
-    const staleCount = staleCountRes.headers.get("content-range")?.split("/")?.[1] ?? "unknown";
-
-    return { freshestVerifiedAt: freshest?.[0]?.verified_at ?? null, staleCount };
-  });
-
-  if (error || !value?.freshestVerifiedAt) {
-    return { check: "price freshness", ok: false, ms, detail: error || "no verified_at rows returned" };
-  }
-  const ageDays = (Date.now() - new Date(value.freshestVerifiedAt).getTime()) / (24 * 60 * 60 * 1000);
-  const ok = ageDays <= STALE_AFTER_DAYS;
-  return {
-    check: "price freshness",
-    ok,
-    ms,
-    detail: `freshest verified_at ${value.freshestVerifiedAt} (${ageDays.toFixed(1)}d old, threshold ${STALE_AFTER_DAYS}d); ${value.staleCount} row(s) past threshold (informational, tld-list.com API is paused)`,
-  };
+  return Promise.all(PRICE_REGISTRARS.map(async (registrar) => {
+    const check = `price freshness: ${registrar}`;
+    const { ms, value, error } = await timed(async () => {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/registrar_prices?select=verified_at&registrar=eq.${registrar}&supported=eq.true&verified_at=not.is.null&order=verified_at.desc`,
+        { headers: { apikey: SUPABASE_ANON_KEY }, signal: withTimeout(HTTP_TIMEOUT_MS) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    });
+    if (error) return { check, ok: false, ms, detail: error };
+    if (!value.length) return { check, ok: false, ms, detail: "no price in use: every row is quarantined" };
+    const ageDays = (Date.now() - new Date(value[0].verified_at).getTime()) / (24 * 60 * 60 * 1000);
+    return {
+      check,
+      ok: ageDays <= STALE_AFTER_DAYS,
+      ms,
+      detail: `${value.length} extensions, last verified ${value[0].verified_at} (${ageDays.toFixed(1)}d ago, threshold ${STALE_AFTER_DAYS}d)`,
+    };
+  }));
 }
 
 async function checkCronHeartbeats() {
@@ -232,7 +222,7 @@ async function main() {
     results.push(await checkReferenceDomain(domain, "free"));
   }
 
-  results.push(await checkPriceFreshness());
+  results.push(...(await checkPriceFreshness()));
   results.push(...(await checkCronHeartbeats()));
 
   const failures = results.filter((r) => r.ok === false);

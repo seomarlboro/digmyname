@@ -1,9 +1,11 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   mergePrices,
+  parseCloudflarePrices,
   parseGodaddyTldPage,
   parseNamecheapMarkdown,
   parseNamecheapTldList,
+  parseOvhCatalog,
   parseOvhTldPage,
   parsePorkbunCatalog,
   parseTldListExtensions,
@@ -76,11 +78,11 @@ const TRACKED = new Set(TRACKED_TLDS);
 const TLDLIST_API_URL = "https://api.tld-list.com/v1/extension/get";
 
 // Fallback scrapers.
-// tldspy.com aggregates registrars, but its per-registrar pages list only the
-// ~17-18 core TLDs and its per-TLD pages are members-only. It stays the source
-// for Cloudflare and Spaceship (no scrapable own list) and a first pass for the rest.
-// Porkbun (public catalog) and OVHcloud (own pages, plain fetch) no longer need
-// tldspy, which keeps the run's Firecrawl calls inside a small plan's rate limit.
+// tldspy.com has one page per registrar; since late 2026 each lists nearly every
+// TLD we track (51-53 of 54 on 2026-12-06). It is the source for GoDaddy,
+// Namecheap and Spaceship, whose own sites refuse a plain fetch. Cloudflare's
+// page is read for its transfer prices and as a fallback: registration and
+// renewal come from the free JSON below. Porkbun and OVHcloud never need it.
 const REGISTRAR_SOURCES: Record<string, { url: string }> = {
   Cloudflare: { url: "https://tldspy.com/registrar/cloudflare" },
   GoDaddy: { url: "https://tldspy.com/registrar/godaddy" },
@@ -92,6 +94,9 @@ const REGISTRAR_SOURCES: Record<string, { url: string }> = {
 //   - OVHcloud answers a plain fetch (no Firecrawl needed).
 //   - GoDaddy and Namecheap sit behind bot walls for a plain fetch (0/5 in the
 //     first live dry run) and are read through Firecrawl.
+const CLOUDFLARE_PRICES_URL = "https://cfdomainpricing.com/prices.json";
+/** OVHcloud's own order API: the whole price list, in USD for its worldwide subsidiary. */
+const OVH_CATALOG_URL = "https://ca.api.ovh.com/1.0/order/catalog/public/domain?ovhSubsidiary=WE";
 const NAMECHEAP_LIST_URL = "https://www.namecheap.com/domains/full-tld-list/";
 const ovhTldUrl = (tld: string) => `https://www.ovhcloud.com/en/domains/tld/${tld}/`;
 const godaddyTldUrl = (tld: string) => `https://www.godaddy.com/tlds/${tld}-domain`;
@@ -114,6 +119,8 @@ const DIRECT_CONCURRENCY = 4;
  * run goes through one pacer: strictly sequential, starts ≥ 6.5 s apart.
  */
 const FIRECRAWL_MIN_INTERVAL_MS = 6500;
+/** v1 answers 410 since December 2026; three weekly runs lost four registrars to it. */
+const FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape";
 /** Firecrawl is billed per call: cap what a single run may spend on registrar pages (tldspy's pages are on top). */
 const FIRECRAWL_PAGE_CAP = 16;
 
@@ -184,14 +191,14 @@ function firecrawl(apiKey: string, url: string, format: "markdown" | "rawHtml"):
 
 async function firecrawlNow(apiKey: string, url: string, format: "markdown" | "rawHtml"): Promise<FetchResult> {
   try {
-    const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
+    const response = await fetch(FIRECRAWL_SCRAPE_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ url, formats: [format], onlyMainContent: format === "markdown", waitFor: 3000 }),
+      body: JSON.stringify({ url, formats: [format], onlyMainContent: format === "markdown", waitFor: 3000, maxAge: 0 }),
       signal: AbortSignal.timeout(45000),
     });
     const data = await response.json();
-    if (!response.ok) return { ok: false, status: response.status, error: `firecrawl HTTP ${response.status} ${data?.error ?? ""}`.trim() };
+    if (!response.ok || data?.success === false) return { ok: false, status: response.status, error: `firecrawl HTTP ${response.status} ${data?.error ?? ""}`.trim() };
     const body: string = data.data?.[format] ?? data[format] ?? "";
     if (!body) return { ok: false, status: response.status, error: "firecrawl: empty body" };
     return { ok: true, body, status: response.status };
@@ -267,12 +274,14 @@ async function scrapePerTldPages(
   return { prices, report };
 }
 
+type Outcome = { prices: ParsedPrice[]; report: SourceReport };
+
 interface RunOptions {
   /** Report what every source would write, write nothing. */
   dryRun: boolean;
   /** Restrict per-TLD sources to these TLDs (dry runs, debugging). Disables the GoDaddy rotation. */
   tlds?: string[];
-  /** Restrict to these sources: tldlist | tldspy | porkbun | namecheap | ovh | godaddy. Naming a scraper runs it even when tld-list answered. */
+  /** Restrict to these sources: tldlist | tldspy | porkbun | namecheap | ovh | cloudflare | godaddy. Naming a scraper runs it even when tld-list answered. */
   sources?: string[];
 }
 
@@ -373,7 +382,12 @@ Deno.serve(async (req) => {
         for (const [registrar, source] of Object.entries(REGISTRAR_SOURCES)) {
           report.attempted++;
           report.firecrawlUsed++;
-          const res = await firecrawl(firecrawlKey, source.url, "markdown");
+          let res = await firecrawl(firecrawlKey, source.url, "markdown");
+          // One page is a whole registrar for a week: a timeout, a rate limit or a server error gets a second try.
+          if (!res.ok && (res.status === 0 || res.status === 408 || res.status === 429 || res.status >= 500)) {
+            report.firecrawlUsed++;
+            res = await firecrawl(firecrawlKey, source.url, "markdown");
+          }
           if (!res.ok) {
             report.errors.push(`${registrar}: ${res.error}`);
             continue;
@@ -463,8 +477,57 @@ Deno.serve(async (req) => {
       return { prices, report };
     };
 
-    // ---- 4. OVHcloud per-TLD pages (plain fetch works; no Firecrawl fallback — a 404 there means OVH doesn't sell the TLD) ----
-    const ovh = () => scrapePerTldPages("ovh", tlds, ovhTldUrl, parseOvhTldPage, { direct: true, firecrawlKey: undefined, budget });
+    // ---- 4. OVHcloud: its public order catalog, one call for every TLD. If that
+    // yields nothing, its per-TLD pages (plain fetch; a 404 there means OVH doesn't sell the TLD) ----
+    const ovh = async (): Promise<Outcome> => {
+      const started = Date.now();
+      const report = newReport("ovh");
+      report.attempted = 1;
+      let prices: ParsedPrice[] = [];
+      try {
+        const resp = await fetch(OVH_CATALOG_URL, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(30000) });
+        report.directStatus[String(resp.status)] = 1;
+        if (resp.ok) {
+          report.fetched = 1;
+          prices = parseOvhCatalog(await resp.text(), new Set(tlds));
+        }
+      } catch (e) {
+        report.errors.push(`catalog failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (prices.length === 0) {
+        const pages = await scrapePerTldPages("ovh", tlds, ovhTldUrl, parseOvhTldPage, { direct: true, firecrawlKey: undefined, budget });
+        pages.report.errors.unshift("catalog gave no prices, read the per-TLD pages instead", ...report.errors);
+        return pages;
+      }
+      report.parsed = prices.length;
+      report.sample = prices.slice(0, 3);
+      report.ms = Date.now() - started;
+      return { prices, report };
+    };
+
+    // ---- 4b. Cloudflare at-cost prices — one free JSON --------------------------
+    const cloudflare = async (): Promise<Outcome> => {
+      const started = Date.now();
+      const report = newReport("cloudflare");
+      report.attempted = 1;
+      const prices: ParsedPrice[] = [];
+      const res = await fetchPage(CLOUDFLARE_PRICES_URL);
+      report.directStatus[String(res.status)] = 1;
+      if (res.ok) {
+        report.fetched = 1;
+        try {
+          prices.push(...parseCloudflarePrices(JSON.parse(res.body), new Set(tlds)));
+        } catch (e) {
+          report.errors.push(`not JSON: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      } else {
+        report.errors.push(res.error);
+      }
+      report.parsed = prices.length;
+      report.sample = prices.slice(0, 3);
+      report.ms = Date.now() - started;
+      return { prices, report };
+    };
 
     // ---- 5. GoDaddy per-TLD pages (bot-walled → Firecrawl) — only the long tail tldspy
     // does not cover, a quarter per weekly run, after tldspy so both share the pacer.
@@ -474,7 +537,6 @@ Deno.serve(async (req) => {
       return scrapePerTldPages("godaddy", slice, godaddyTldUrl, parseGodaddyTldPage, { direct: false, firecrawlKey, budget });
     };
 
-    type Outcome = { prices: ParsedPrice[]; report: SourceReport };
     const guarded = (name: string, job: () => Promise<Outcome>) =>
       job().catch((e: unknown): Outcome => ({ prices: [], report: { ...newReport(name), errors: [`crashed: ${e instanceof Error ? e.message : String(e)}`] } }));
 
@@ -489,30 +551,33 @@ Deno.serve(async (req) => {
     const scraperWanted = (s: string) => (primary === "tldlist" ? opts.sources?.includes(s) === true : wants(s));
 
     // Firecrawl chain (tldspy, then GoDaddy) runs alongside the plain-fetch sources.
-    // Namecheap is opt-in (`sources: ["namecheap"]`) until its parser is proven against a
-    // Firecrawl sample: its own page returns 403 to a plain fetch and 2 credits/run bought nothing.
+    // Namecheap's own list is read when tldspy gave nothing for it, or when asked for by name.
     const firecrawlChain = async (): Promise<Outcome[]> => {
       const out: Outcome[] = [];
       let godaddyCovered = new Set<string>();
+      let namecheapMissing = false;
       if (scraperWanted("tldspy")) {
         const t = await guarded("tldspy", tldspy);
         out.push(t);
         godaddyCovered = new Set(t.prices.filter((p) => p.registrar === "GoDaddy").map((p) => p.tld));
+        namecheapMissing = !t.prices.some((p) => p.registrar === "Namecheap");
       }
+      if (opts.sources?.includes("namecheap") || (namecheapMissing && scraperWanted("namecheap"))) out.push(await guarded("namecheap", namecheap));
       if (scraperWanted("godaddy")) out.push(await guarded("godaddy", () => godaddyAfterTldspy(godaddyCovered)));
-      if (opts.sources?.includes("namecheap")) out.push(await guarded("namecheap", namecheap));
       return out;
     };
     const [chain, ...plain] = await Promise.all([
       firecrawlChain(),
       ...(scraperWanted("porkbun") ? [guarded("porkbun", porkbun)] : []),
       ...(scraperWanted("ovh") ? [guarded("ovh", ovh)] : []),
+      ...(scraperWanted("cloudflare") ? [guarded("cloudflare", cloudflare)] : []),
     ]);
     settled.push(...chain, ...plain);
     const reports = settled.map((s) => s.report);
     // Later lists win: the registrar's own page beats the aggregator for the same (registrar, tld).
     const allPrices = mergePrices(...settled.map((s) => s.prices));
     const perRegistrar: Record<string, number> = {};
+    for (const name of Object.values(TLDLIST_REGISTRARS)) perRegistrar[name] = 0;
     for (const p of allPrices) perRegistrar[p.registrar] = (perRegistrar[p.registrar] ?? 0) + 1;
 
     if (opts.dryRun) {
@@ -561,6 +626,8 @@ Deno.serve(async (req) => {
       console.log(`Auto-quarantined ${quarantined} stale price rows (verified_at < ${staleCutoff})`);
     }
 
+    const silent = Object.keys(perRegistrar).filter((name) => perRegistrar[name] === 0);
+    if (silent.length > 0 && !opts.sources) console.error(`No prices this run from: ${silent.join(", ")}`);
     console.log(`Done in ${Date.now() - startedAt}ms (primary=${primary}): ${upserted} prices upserted, ${quarantined} quarantined, per registrar ${JSON.stringify(perRegistrar)}`);
 
     return new Response(

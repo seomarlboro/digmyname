@@ -11,6 +11,9 @@
 //     per registrar. Its per-TLD pages are members-only, so it cannot fill the
 //     long tail.
 //   - Porkbun public catalog (JSON, no auth): every TLD.
+//   - cfdomainpricing.com (JSON, no auth, rebuilt daily): Cloudflare's at-cost
+//     price for every TLD Cloudflare sells.
+//   - OVHcloud's public order catalog (its own API, JSON, no auth): every TLD it sells.
 //   - Namecheap "full TLD list" page (server-rendered table, 50 TLDs).
 //   - OVHcloud per-TLD pages: a schema.org FAQPage block with "Creating / Renewing /
 //     Transferring your .tld" answers (since autumn 2026), or the older Astro-island
@@ -256,6 +259,82 @@ export function parseOvhTldPage(html: string, tld: string): ParsedPrice | null {
   return { registrar: "OVHcloud", tld, reg_price: reg, renew_price: renew, transfer_price: transfer };
 }
 
+/* ── OVHcloud public order catalog (its own API) ───────────────────────── */
+
+interface OvhPromotion { startDate?: string | null; endDate?: string | null; total?: { value?: number } | null }
+interface OvhPricing { mode?: string; capacities?: string[]; interval?: number; price?: number; promotions?: OvhPromotion[] }
+
+/** The JSON object that starts at `open`, by brace depth; strings are skipped. Null when it never closes. */
+function jsonObjectAt(text: string, open: number): string | null {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 34) {
+      for (i++; i < text.length && text.charCodeAt(i) !== 34; i++) if (text.charCodeAt(i) === 92) i++;
+    } else if (c === 123) depth++;
+    else if (c === 125 && --depth === 0) return text.slice(open, i + 1);
+  }
+  return null;
+}
+
+/**
+ * `GET /order/catalog/public/domain`: one plan per extension, prices in 1e-8 of
+ * the catalog's currency. `create-default` is a standard name (premium names
+ * have their own mode, with a placeholder price): the pricing that can be
+ * installed is the first year, the renew-only one is every year after it. A
+ * promotion counts only between its own dates.
+ *
+ * The answer is ~30 MB of JSON, so only the plans we track are parsed.
+ */
+export function parseOvhCatalog(text: string, tracked: ReadonlySet<string>, now = new Date()): ParsedPrice[] {
+  const out = new Map<string, ParsedPrice>();
+  if (!/"currencyCode":\s*"USD"/.test(text)) return [];
+  const active = (p: OvhPromotion) =>
+    (!p.startDate || new Date(p.startDate) <= now) && (!p.endDate || new Date(p.endDate) >= now) && typeof p.total?.value === "number";
+  const amount = (p: OvhPricing | undefined): number | null => {
+    if (!p || p.interval !== 12 || typeof p.price !== "number") return null;
+    const promo = p.promotions?.find(active);
+    return Math.round((promo?.total?.value ?? p.price) / 1e6) / 100;
+  };
+  for (const m of text.matchAll(/\{\s*"planCode":\s*"([a-z0-9-]+)"/g)) {
+    const tld = m[1];
+    if (!tracked.has(tld) || out.has(tld)) continue;
+    let pricings: OvhPricing[] | undefined;
+    try {
+      pricings = JSON.parse(jsonObjectAt(text, m.index) ?? "null")?.pricings;
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(pricings)) continue;
+    const find = (mode: string, first: boolean) => pricings.find((p) => p.mode === mode && (p.capacities?.includes("installation") ?? false) === first);
+    const reg = amount(find("create-default", true));
+    const renew = amount(find("create-default", false));
+    if (!reg || !renew) continue;
+    out.set(tld, { registrar: "OVHcloud", tld, reg_price: reg, renew_price: renew, transfer_price: amount(find("transfer-default", true)) || null });
+  }
+  return [...out.values()];
+}
+
+/* ── Cloudflare at-cost prices (cfdomainpricing.com/prices.json) ───────── */
+
+/** A row its publisher has not refreshed for this long is not a price we can date today. */
+const CLOUDFLARE_MAX_AGE_DAYS = 14;
+
+/** `{ com: { registration: 11.17, renewal: 11.17, updatedAt: "2026-12-22" }, … }`. */
+export function parseCloudflarePrices(data: unknown, tracked: ReadonlySet<string>, now = new Date()): ParsedPrice[] {
+  const out: ParsedPrice[] = [];
+  if (!data || typeof data !== "object") return out;
+  for (const [tld, v] of Object.entries(data as Record<string, Record<string, unknown> | null>)) {
+    if (!tracked.has(tld)) continue;
+    const reg = registrarMoney(v?.registration);
+    const renew = registrarMoney(v?.renewal);
+    const ageDays = (now.getTime() - new Date(String(v?.updatedAt)).getTime()) / 86_400_000;
+    if (!reg || !renew || !(ageDays <= CLOUDFLARE_MAX_AGE_DAYS)) continue;
+    out.push({ registrar: "Cloudflare", tld, reg_price: perYearRegistration(tld, reg, renew), renew_price: renew, transfer_price: null });
+  }
+  return out;
+}
+
 /* ── GoDaddy per-TLD page ──────────────────────────────────────────────── */
 
 /**
@@ -293,8 +372,9 @@ export function mergePrices(...lists: ParsedPrice[][]): ParsedPrice[] {
       const key = `${p.registrar}|${p.tld}`;
       const prev = byKey.get(key);
       const merged: ParsedPrice = { ...p };
-      // Keep what we already know (ICANN fee, promo code, privacy) when the newer source doesn't say.
+      // Keep what we already know (transfer price, ICANN fee, promo code, privacy) when the newer source doesn't say.
       if (prev) {
+        if (merged.transfer_price === null) merged.transfer_price = prev.transfer_price;
         if (merged.icann_fee === undefined && prev.icann_fee !== undefined) merged.icann_fee = prev.icann_fee;
         if (merged.promo_code === undefined && prev.promo_code !== undefined) merged.promo_code = prev.promo_code;
         if (merged.whois_privacy === undefined && prev.whois_privacy !== undefined) merged.whois_privacy = prev.whois_privacy;

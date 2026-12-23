@@ -3,9 +3,11 @@ import {
   dollarFigures,
   exactTld,
   mergePrices,
+  parseCloudflarePrices,
   parseGodaddyTldPage,
   parseNamecheapMarkdown,
   parseNamecheapTldList,
+  parseOvhCatalog,
   parseOvhTldPage,
   parsePorkbunCatalog,
   parseTldListExtensions,
@@ -217,5 +219,43 @@ Deno.test("mergePrices keeps a known promo code and privacy flag when the newer 
     [{ registrar: "GoDaddy", tld: "com", reg_price: 2.99, renew_price: 19.99, transfer_price: 7.99, icann_fee: 0.18, promo_code: "GDD2dom", whois_privacy: true }],
     [{ registrar: "GoDaddy", tld: "com", reg_price: 3.99, renew_price: 21.99, transfer_price: null }],
   );
-  assertEquals(merged, [{ registrar: "GoDaddy", tld: "com", reg_price: 3.99, renew_price: 21.99, transfer_price: null, icann_fee: 0.18, promo_code: "GDD2dom", whois_privacy: true }]);
+  assertEquals(merged, [{ registrar: "GoDaddy", tld: "com", reg_price: 3.99, renew_price: 21.99, transfer_price: 7.99, icann_fee: 0.18, promo_code: "GDD2dom", whois_privacy: true }]);
+});
+
+Deno.test("OVH catalog: today's first year, the renewal and the transfer of a standard name", async () => {
+  const text = await fixture("ovh-catalog.json");
+  const rows = parseOvhCatalog(text, new Set(["com", "agency", "inc"]), new Date("2026-12-23T00:00:00Z"));
+  assertEquals(rows.find((r) => r.tld === "com"), { registrar: "OVHcloud", tld: "com", reg_price: 9.99, renew_price: 16.49, transfer_price: 9.99 });
+  // .agency is on promotion: $6.92 today, $28.80 without it.
+  assertEquals(rows.find((r) => r.tld === "agency"), { registrar: "OVHcloud", tld: "agency", reg_price: 6.92, renew_price: 30.09, transfer_price: 29.49 });
+  assertEquals(rows.length, 2);
+});
+
+Deno.test("OVH catalog: a promotion outside its dates is not today's price", async () => {
+  const rows = parseOvhCatalog(await fixture("ovh-catalog.json"), new Set(["agency"]), new Date("2027-01-02T00:00:00Z"));
+  assertEquals(rows[0].reg_price, 28.8);
+});
+
+Deno.test("OVH catalog: another currency or a broken answer yields nothing", async () => {
+  const text = await fixture("ovh-catalog.json");
+  assertEquals(parseOvhCatalog(text.replace('"USD"', '"EUR"'), new Set(["com"])), []);
+  assertEquals(parseOvhCatalog("Just a moment", new Set(["com"])), []);
+});
+
+Deno.test("Cloudflare JSON: at-cost prices, and nothing its publisher stopped refreshing", async () => {
+  const data = JSON.parse(await fixture("cloudflare-prices.json"));
+  const tracked = new Set(["com", "org", "co", "ai"]);
+  const rows = parseCloudflarePrices(data, tracked, new Date("2026-12-23T00:00:00Z"));
+  assertEquals(rows.map((r) => [r.tld, r.reg_price, r.renew_price]), [["com", 11.17, 11.17], ["org", 8.5, 11.2], ["co", 30, 30], ["ai", 80, 80]]);
+  assertEquals(parseCloudflarePrices(data, tracked, new Date("2027-02-01T00:00:00Z")), []);
+});
+
+Deno.test("mergePrices keeps a transfer price the newer source does not state", () => {
+  const older = { registrar: "Cloudflare", tld: "xyz", reg_price: 1, renew_price: 1, transfer_price: 13.5 };
+  assertEquals(mergePrices([older], [{ ...older, reg_price: 13.5, renew_price: 13.5, transfer_price: null }])[0], { ...older, reg_price: 13.5, renew_price: 13.5 });
+});
+
+Deno.test("the job calls Firecrawl's live API version", async () => {
+  const source = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(source.includes("api.firecrawl.dev/v1/"), false);
 });
