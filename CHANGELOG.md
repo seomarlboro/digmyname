@@ -47,7 +47,7 @@ All notable changes to DigMyName.
 - Code samples were close to unreadable on the light theme. The 404 page drew dark text on its dark sky on the light theme.
 - On tablets, three-column cards ran out of room; they now stack below 1024 px.
 
-### MCP server 1.3.0 (not published yet), Claude Skill, Custom GPT
+### MCP server 1.3.0, Claude Skill, Custom GPT
 - **The published server loses calls in a burst.** 10 of 20 quick checks failed: the edge allows 10 requests in 10 seconds, and the client retried after 0.3 s. Requests are now spaced and `Retry-After` is respected: 20 of 20 answered against the live API. Details in `mcp/CHANGELOG.md`.
 - **The Claude Skill and the Custom GPT offered on `/mcp` could not work:** every address they called answered 404. Both are rewritten for the real API and live in this repository (`skill/`, `gpt/`); a test ties their routes and fields to the API's code.
 - API: `cheapest_registrar` also returns `renew_price_usd` and `promo_code`; `/registrars` returns `price_verified_at`. The 10-in-10-seconds limit is documented wherever the per-minute one was.
@@ -63,7 +63,8 @@ All notable changes to DigMyName.
 ### Deployed and verified live, 2026-12-23
 - The four edge functions, then a price run: 315 prices from all six registrars (Cloudflare 51, GoDaddy 53, Namecheap 53, OVHcloud 52, Porkbun 53, Spaceship 53) in 42 s, no scraper errors. Firecrawl v2 works. The site was built after that run, so `/tld/<tld>` carries the new prices.
 - `/pricing` no longer says "0 tracked at a single registrar": every extension now has at least two, and the sentence appears only when there is something to count (`pricingLede`, `pricing.test.ts`).
-- Still open: the edge cache keeps an answer without a price for 60 s (the Worker lives outside this repo), and MCP 1.3.0 awaits `npm publish`.
+- The Worker in front of `api.digmyname.com` no longer caches an answer whose price is still being confirmed; until now the next caller got it back without the price for 60 s. One condition, deployed the same day; the Worker lives outside this repo.
+- MCP 1.3.0 is on npm: installed from the registry, 20 of 20 checks in a burst answered. The very first check after a pause timed out and was not retried; 1.3.1 asks once more (`mcp/CHANGELOG.md`).
 
 ## 2026-12-21 — The sitemap test no longer fails with the passage of time (tests only)
 

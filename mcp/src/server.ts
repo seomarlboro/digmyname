@@ -30,7 +30,7 @@ import {
   type RegistrarRow,
 } from "./format.js";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.3.1";
 
 type AgeBatch = {
   count: number;

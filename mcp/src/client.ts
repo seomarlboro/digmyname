@@ -41,6 +41,16 @@ export interface ClientOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** One attempt. The API answers in well under this; past it the attempt is given up. */
+export const REQUEST_TIMEOUT_MS = 1700;
+/**
+ * No new attempt starts later than this. It leaves room for one more attempt
+ * after a timeout: the API goes on working on the question we stopped waiting
+ * for, so the second time the answer is usually ready. Equal to the timeout
+ * above, as it was until 1.3.1, it meant that a timeout was never retried.
+ */
+export const DEADLINE_MS = 3500;
+
 const PRICING_TTL_MS = 6 * 60 * 60 * 1000;
 const AGE_TTL_MS = 24 * 60 * 60 * 1000;
 /** The edge rule asks for 10 s; anything much longer is not worth holding a conversation for. */
@@ -105,8 +115,8 @@ export function createClient(options: ClientOptions) {
     countedAs = "IP address",
     cacheTtlMs = 30_000,
     maxRetries = 2,
-    requestTimeoutMs = 1700,
-    deadlineMs = 1700,
+    requestTimeoutMs = REQUEST_TIMEOUT_MS,
+    deadlineMs = DEADLINE_MS,
     burst = 8,
     windowMs = 10_000,
     maxQueueMs = 45_000,

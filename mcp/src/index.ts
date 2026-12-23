@@ -8,7 +8,7 @@
  */
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createClient } from "./client.js";
+import { createClient, DEADLINE_MS, REQUEST_TIMEOUT_MS } from "./client.js";
 import { createServer, VERSION } from "./server.js";
 
 /** A number from the environment; an unset or unreadable value keeps the default. */
@@ -25,8 +25,8 @@ const api = createClient({
   userAgent: `domain-check-skills-mcp/${VERSION} (+https://digmyname.com/mcp)`,
   cacheTtlMs: envNumber("DIGMYNAME_CACHE_TTL_MS", 30_000),
   maxRetries: envNumber("DIGMYNAME_MAX_RETRIES", 2),
-  requestTimeoutMs: envNumber("DIGMYNAME_REQUEST_TIMEOUT_MS", 1700),
-  deadlineMs: envNumber("DIGMYNAME_DEADLINE_MS", 1700),
+  requestTimeoutMs: envNumber("DIGMYNAME_REQUEST_TIMEOUT_MS", REQUEST_TIMEOUT_MS),
+  deadlineMs: envNumber("DIGMYNAME_DEADLINE_MS", DEADLINE_MS),
 });
 
 const server = createServer(api, { ageBudgetMs: envNumber("DIGMYNAME_AGE_BUDGET_MS", 200) });

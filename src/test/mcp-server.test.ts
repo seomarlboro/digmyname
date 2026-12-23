@@ -94,6 +94,32 @@ describe("MCP client: living with the edge limit", () => {
     expect(h.now()).toBeLessThanOrEqual(45_000);
   });
 
+  it("asks once more after a timeout, and gives up after the second", async () => {
+    const timeout = () => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    const slow = (timeouts: number) => {
+      let t = 0;
+      let calls = 0;
+      const client = createClient({
+        baseUrl: "https://api.test",
+        userAgent: "test",
+        now: () => t,
+        sleep: async (ms) => { t += ms; },
+        fetch: (async () => {
+          if (++calls > timeouts) return ok({ result: { domain: "acme.com" } });
+          t += 1700;
+          throw timeout();
+        }) as unknown as typeof fetch,
+      });
+      return { client, calls: () => calls, elapsed: () => t };
+    };
+    const once = slow(1);
+    await expect(once.client.get("/check?domain=acme.com")).resolves.toMatchObject({ result: { domain: "acme.com" } });
+    const never = slow(99);
+    await expect(never.client.get("/check?domain=acme.com")).rejects.toThrow("did not answer in time");
+    expect(never.calls()).toBe(2);
+    expect(never.elapsed()).toBeLessThan(4000);
+  });
+
   it("retries a server error quickly, but not a bad request", async () => {
     const flaky = harness((_p, _at, n) => (n === 1 ? new Response("", { status: 502 }) : ok({ result: {} })));
     await flaky.run(flaky.client.get("/check?domain=a.com"));
