@@ -3,6 +3,8 @@
 [![npm version](https://img.shields.io/npm/v/domain-check-skills-mcp?color=145DFB&label=npm&style=flat-square)](https://www.npmjs.com/package/domain-check-skills-mcp)
 [![downloads](https://img.shields.io/npm/dm/domain-check-skills-mcp?color=145DFB&style=flat-square)](https://www.npmjs.com/package/domain-check-skills-mcp)
 [![license](https://img.shields.io/npm/l/domain-check-skills-mcp?style=flat-square)](./LICENSE)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-seomarlboro-digmyname-9bd8d81e/badge.svg)](https://www.tensorblock.co/mcp/servers/github-seomarlboro-digmyname-9bd8d81e)
+
 
 ## ⚡ The fastest domain availability MCP server — or the second
 
