@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import Header from "@/components/Header";
+import { DIRECTORY_BADGES, HOME_BADGES } from "@/lib/directoryBadges";
 import RouteHead from "@/seo/RouteHead";
 import { REMOTE_MCP_URL } from "@/generated/remote-mcp";
 import { PageMain, PageHeader, Eyebrow, Section } from "@/components/PageKit";
@@ -114,7 +115,11 @@ const Privacy = () => (
             <li><span className="font-semibold text-foreground">Supabase</span> (via Lovable Cloud) hosts the database, authentication and the availability functions. Like any web host, it keeps request logs that include the IP address of each request; nothing from those logs is copied into the tables above.</li>
             <li><span className="font-semibold text-foreground">Cloudflare</span> serves the site and the API edge cache{REMOTE_MCP_URL && ", runs the hosted MCP server"} and provides DNS-over-HTTPS answers.</li>
             <li><span className="font-semibold text-foreground">Google</span> and <span className="font-semibold text-foreground">Apple</span> handle sign-in only if you choose them; they receive nothing from us beyond the sign-in request.</li>
-            <li>Two directory badges in the footer (CodeTrendy, Sell With Boost) are images loaded from those sites, so they see the IP address that fetched them, as any image host does. They set no cookies here.</li>
+            <li>
+              The “Featured on” and “Listed on” badges in the footer are images loaded from the directories that list us (
+              {[...DIRECTORY_BADGES, ...HOME_BADGES].map((b) => new URL(b.href).hostname.replace(/^www\./, "")).join(", ")}). They are requested only when
+              you scroll near the footer. Those sites then see your IP address, as any image host does.
+            </li>
             <li>Buy links open the registrar's own site. Today they carry no affiliate tag and no referrer, so the registrar is not told the visit came from DigMyName; the registrar's privacy policy applies from that point on. If that changes, this line changes with it.</li>
           </ul>
         </div>

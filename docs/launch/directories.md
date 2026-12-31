@@ -1,6 +1,6 @@
 # Directory & launch-platform submission reference
 
-Researched live against each platform's current docs/UI (not from memory — these change). Every action below is manual; nothing here was submitted automatically.
+Researched live against each platform's current docs/UI (not from memory — these change). The table is the original research; the batch of December 2026 is at the end.
 
 | # | Directory | Requirement | Current status | What the owner does manually |
 |---|---|---|---|---|
@@ -24,3 +24,35 @@ Researched live against each platform's current docs/UI (not from memory — the
 - **Two rows carry a decision, not just busywork**: IndieHackers' paid "Top Products" (~$20, optional) and Peerlist's individual-only profile requirement (can't launch under a "DigMyName" brand account).
 - **r/domains is a genuine unknown**, not assumed-safe — verify manually before posting.
 - Submission UIs drift; treat every row as a starting point and confirm the live form before submitting.
+
+## Batch of 27–28 December 2026
+
+210 directories tried. Free plans only. Status as of 28 December 2026; "submitted" means the site confirmed the form, not that it published the listing. Rows in the table above that also appear here are superseded by this list.
+
+**Live — 8**
+
+ainave.com, aisotools.com (31 December), citablehub.com, rankinpublic.xyz, showmysites.com, techtools.cz, TensorBlock/awesome-mcp-servers, tinyshelf.co
+
+**Submitted, waiting for the directory — 59**
+
+10015.io, activesearchresults.com, aiai.tools, aiforme.wiki, aiindigo.com, aishortcutlab.com, aitoolsboard.com, aitoolslist.io, antdirectory.com, apis.guru, blueneuron.pl, buildhop.io, businesstoolvault.com, content-and-marketing.com, contentcreators.com (31 December; the free queue is 75 months), devhunt.org, devtools.directory, digitalcreatorai.com, featuredtool.com, forg.to, huntscreens.com, index.dodopayments.com, justhunt.co, launchboosts.com, launchfree.io, launchy.tools, linkcentre.com, listedai.co, makerlist.io, marcelscruz/public-apis, mcp.directory, mcp.so, mcpHQ/awesome-mcp-servers, mcpserver.cc, MobinX/awesome-mcp-list, navs.site, navtools.ai, pitchwall.co, publicapis.dev, saasbrowser.com, saaspa.ge, Sagargupta16/awesome-mcp-servers, scoutforge.net, spiff.store, startupalternatives.com, startupbuffer.com, superlaun.ch, techpluto.com, thatsmy.ai, thetoolbus.ai, tinylaunch.com, tools-ai.online, toplistly.com, topsimilarsites.com, vanetools.com, verifiedtools.info, webapps.directory, websitelaunches.com, whattheai.tech
+
+**Listed before this batch — 12**
+
+apilist.fun, betapage.co, cursor.directory (now grok-build.directory), glama.ai, launchpadly.co, mcpserverhub.com, mcpservers.org, mcptry.com, peerlist.io, punkpeye/awesome-mcp-servers, viberank.dev, websitehunt.co
+
+**Waiting for our badge — 20**
+
+aiagentsdirectory.com, aihubs.ai, aihuntlist.com, dailypings.com, dofollow.tools, findly.tools, go-publicly.com, indietool.io, kickproduct.com, launchvault.dev, neeed.directory, nicklaunches.com, openhunts.com, productlaunchify.com, saascity.io, scrolllaunch.com, startupfa.me, thedailyworkflow.com, toolcurio.com, twelve.tools
+
+**Waiting for our badge — SubmitSaaS network (one owner, one followed badge per site on the home page or footer) — 50**
+
+acidtools.com, aitechviral.com, aitoolgrove.com, aitoolzs.com, aixcollection.com, appalist.com, apphublist.com, appsytools.com, ashlist.com, beamtools.com, besttoolvault.com, goodaitools.com, huntfortools.com, launchclash.com, launchscroll.com, mylaunchstash.com, mystarttools.com, poweruptools.com, productlistdir.com, productwing.com, saasfield.com, saasroots.com, saastoolsdir.com, saaswheel.com, shinylaunch.com, smartkithub.com, softwarebolt.com, solvertools.com, sourcedir.com, stackdirectory.com, startupbenchmarks.com, startupvessel.com, superaiboom.com, thatappshow.com, theapptools.com, thecoretools.com, thekeytools.com, themegatools.com, tinytoolhub.com, toolcosmos.com, toolfinddir.com, tooljourney.com, toolprism.com, toolsignal.com, toolslisthq.com, toptrendtools.com, toshilist.com, trustiner.com, unitelist.com, weliketools.com
+
+**Needs the owner (an account step, votes, a human check or a missing fact) — 38**
+
+aidirectory.website, alternative.me, alternativeto.net, awesomeindie.com, bestaitools.com, bowora.com, buildvoyage.com, console.dev, creatortoolly.com, devpages.io, directree.io, fazier.com, findstack.com/mcp, foundrlist.com, fridayhunt.com, glama.ai, indiehackers.com, launch-list.org, launchigniter.com, launchingnext.com, launchnest.io, lobehub.com/mcp, mcpserverfinder.com, mcpservers.com, ripienaar/free-for-dev, saasworthy.com, semilaunch.com, shipycorn.com, sideprojectors.com, smartbiztools.io, smollaunch.com, stackshare.io, startupsoftheworld.com, toolroots.com, toolsdk-ai/toolsdk-mcp-registry, uneed.best, usefuturestack.com, versily.com
+
+**Skipped (paid, closed, AI tools only or broken) — 23**
+
+aitoolscapital.com, appcypher/awesome-mcp-servers, cjbarber/ToolsOfTheTrade, claudemarket.ai, devtoolset.com, docker/mcp-registry, findtoolz.com, free-apis.github.io, Ibexoft/awesome-startup-tools-list, libhunt.com, mcp-server-directory.com, mcplist.ai, mcpserve.com, openaitoolshub.org, openalternative.co, opensaas.directory, ordalin.com, pulsemcp.com, showmebest.ai, smithery.ai, solopush.com, startupstash.com, tekpon.com

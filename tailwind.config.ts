@@ -138,6 +138,9 @@ export default {
           "0%": { opacity: "0", transform: "translate(-72%, -62%) scale(0.5)" },
           "100%": { opacity: "1", transform: "translate(-50%, -40%) scale(1)" },
         },
+        marquee: {
+          to: { transform: "translateX(-50%)" },
+        },
         meteor: {
           "0%": { transform: "rotate(var(--angle)) translateX(0)", opacity: "1" },
           "70%": { opacity: "1" },
@@ -149,6 +152,7 @@ export default {
         "accordion-up": "accordion-up 0.2s ease-out",
         spotlight: "spotlight 2s ease 0.4s 1 forwards",
         meteor: "meteor 5s linear infinite",
+        marquee: "marquee 40s linear infinite",
       },
     },
   },

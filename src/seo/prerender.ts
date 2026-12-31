@@ -12,12 +12,16 @@
  *
  * Pure function, no fs — the Vite plugin in scripts/prerender-plugin.ts does the I/O.
  */
+import { badgesFor, renderBadgesHtml } from "../lib/directoryBadges";
 import { SITE_URL, canonicalUrl, type RouteMeta } from "./routes";
 
 export const HEAD_START = "<!-- route-head:start -->";
 export const HEAD_END = "<!-- route-head:end -->";
 export const STATIC_START = "<!-- route-static:start -->";
 export const STATIC_END = "<!-- route-static:end -->";
+/** Directory badges for readers without JavaScript, and for the directories' own checkers. */
+export const BADGES_START = "<!-- badges:start -->";
+export const BADGES_END = "<!-- badges:end -->";
 export const SHELL_START = "<!-- route-shell:start -->";
 export const SHELL_END = "<!-- route-shell:end -->";
 
@@ -69,7 +73,8 @@ function replaceBetween(html: string, start: string, end: string, body: string, 
 /** Render the template for one route. Works for aliases too: pass the canonical route, the head canonicalises. */
 export function renderRouteHtml(template: string, route: RouteMeta): string {
   const withHead = replaceBetween(template, HEAD_START, HEAD_END, renderHeadTags(route), "route-head");
-  const withStatic = replaceBetween(withHead, STATIC_START, STATIC_END, route.staticHtml.trim(), "route-static");
+  const withBadges = replaceBetween(withHead, BADGES_START, BADGES_END, renderBadgesHtml(badgesFor(route.path)), "badges");
+  const withStatic = replaceBetween(withBadges, STATIC_START, STATIC_END, route.staticHtml.trim(), "route-static");
   // The template's pre-hydration shell is the home hero + search input. Only "/" keeps it.
   if (route.path === "/") return withStatic;
   const a = withStatic.indexOf(SHELL_START);

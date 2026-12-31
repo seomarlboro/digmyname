@@ -2,6 +2,18 @@
 
 All notable changes to DigMyName.
 
+## 2026-12-31 — "Featured on" badge rows in the footer, new home description
+
+### Added
+- A moving row of directory badges in the footer, all 36px high, faded at the edges. It stops under the pointer or keyboard focus and is a plain list for visitors who asked for less motion. New: neeed.directory, Twelve Tools, DailyPings, Findly.tools, ScrollLaunch, Startup Fame, Nick Launches, Product Launchify, Kick Product, Toolcurio, AI Agents Directory, IndieTool, TheDailyWorkflow, AiHubs, AI Hunt List, Dofollow.Tools, LaunchVault, OpenHunts, SaaSCity.
+- A second row, "Listed on", with the 50 sites of the SubmitSaaS network. Home page only: their rule is "homepage or footer", and fifty followed links on every page would look like a link scheme.
+- `docs/launch/directories.md` records the status of all 210 directories tried on 27–28 December.
+- One list (`src/lib/directoryBadges.ts`) feeds the row, the static copy in every built page (directories check the raw HTML) and the names on `/privacy`.
+
+### Changed
+- The home page's search and social description: "The fastest domain search in the universe. Or the second — dispute it." Directories that copy it cut the old one at the apostrophe in "we've", which dropped the hedge. It no longer says "in milliseconds".
+- Badge images are requested only when the footer is near the screen; before, two loaded with the page. `/privacy` names every directory and says what it can see.
+
 ## 2026-12-23 — A hosted MCP server for claude.ai and ChatGPT (built, not deployed yet)
 
 ### Added

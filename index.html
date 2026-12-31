@@ -37,14 +37,14 @@
          from src/seo/routes.ts; react-helmet-async adopts these (data-rh) on mount. -->
     <!-- route-head:start -->
     <title data-rh="true">Fast Domain Search — Fastest We've Measured | DigMyName</title>
-    <meta data-rh="true" name="description" content="The fastest domain search we've measured. Check availability across 50+ TLDs in milliseconds — if you find a faster checker, come dispute it." />
+    <meta data-rh="true" name="description" content="The fastest domain search in the universe. Or the second — dispute it. Check a name across 50+ TLDs, with prices at 6 registrars." />
     <link data-rh="true" rel="canonical" href="https://digmyname.com/" />
     <meta data-rh="true" property="og:title" content="Fast Domain Search — Fastest We've Measured | DigMyName" />
-    <meta data-rh="true" property="og:description" content="The fastest domain search we've measured. Check availability in milliseconds — if you find a faster checker, come dispute it." />
+    <meta data-rh="true" property="og:description" content="The fastest domain search in the universe. Or the second — dispute it. Check a name across 50+ TLDs, with prices at 6 registrars." />
     <meta data-rh="true" property="og:type" content="website" />
     <meta data-rh="true" property="og:url" content="https://digmyname.com/" />
     <meta data-rh="true" name="twitter:title" content="Fast Domain Search — Fastest We've Measured | DigMyName" />
-    <meta data-rh="true" name="twitter:description" content="The fastest domain search we've measured. Check availability in milliseconds — if you find a faster checker, come dispute it." />
+    <meta data-rh="true" name="twitter:description" content="The fastest domain search in the universe. Or the second — dispute it. Check a name across 50+ TLDs, with prices at 6 registrars." />
     <meta data-rh="true" name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <!-- route-head:end -->
 
@@ -202,15 +202,9 @@
         <!-- route-static:end -->
       </div>
     </div>
-    <!-- Listing-verification badges (kept for the directories that check for the link). Real visitors see the footer's copy. -->
-    <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;">
-      <a
-        href="https://codetrendy.com/?utm_source=digmyname.com&utm_medium=badge"
-        target="_blank"
-        rel="nofollow noopener noreferrer"
-      >CodeTrendy (codetrendy.com)</a>
-      <a href="https://sellwithboost.com" target="_blank" rel="nofollow noopener noreferrer">Listed on Sell With Boost</a>
-    </div>
+    <!-- Directory badges for checkers that do not run JavaScript, written at build time from src/lib/directoryBadges.ts. Real visitors see the footer's row. -->
+    <!-- badges:start -->
+    <!-- badges:end -->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

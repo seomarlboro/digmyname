@@ -116,9 +116,9 @@ export const ROUTES: RouteMeta[] = [
     path: "/",
     title: "Fast Domain Search — Fastest We've Measured | DigMyName",
     description:
-      "The fastest domain search we've measured. Check availability across 50+ TLDs in milliseconds — if you find a faster checker, come dispute it.",
+      "The fastest domain search in the universe. Or the second — dispute it. Check a name across 50+ TLDs, with prices at 6 registrars.",
     ogDescription:
-      "The fastest domain search we've measured. Check availability in milliseconds — if you find a faster checker, come dispute it.",
+      "The fastest domain search in the universe. Or the second — dispute it. Check a name across 50+ TLDs, with prices at 6 registrars.",
     changefreq: "weekly",
     priority: "1.0",
     staticHtml: staticHome,

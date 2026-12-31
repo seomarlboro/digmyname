@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { ROUTES, SITEMAP_ROUTES, SITE_URL, canonicalUrl, getRouteMeta } from "@/seo/routes";
 import {
+  BADGES_END,
+  BADGES_START,
   HEAD_END,
   HEAD_START,
   SHELL_END,
@@ -27,6 +29,8 @@ const template = `<!doctype html><html><head>
         ${STATIC_START}
         <h1>OLD</h1>
         ${STATIC_END}
+${BADGES_START}
+${BADGES_END}
       </div></div></body></html>`;
 
 describe("route table", () => {

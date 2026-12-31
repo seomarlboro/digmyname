@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { useTheme } from "next-themes";
+import { Link, useLocation } from "react-router-dom";
+import BadgeMarquee from "@/components/BadgeMarquee";
 import ShovelLogo from "@/components/ShovelLogo";
 import { FOOTER_TLDS } from "@/generated/tld-links";
+import { HOME_BADGES } from "@/lib/directoryBadges";
 
 const GITHUB_URL = "https://github.com/seomarlboro/digmyname";
 const API_BASE = "https://api.digmyname.com/functions/v1/public-api";
@@ -16,49 +16,12 @@ const product = [
   { to: "/api", label: "API" },
 ];
 
-/**
- * Directory badge. Exactly one image request: the variant for the resolved
- * theme, once the theme is known. (Two <img>s toggled with CSS `hidden` both
- * download — the browser doesn't care that one is display:none.)
- */
-const DirectoryBadge = ({
-  href,
-  alt,
-  light,
-  dark,
-  width,
-  height,
-}: {
-  href: string;
-  alt: string;
-  light: string;
-  dark: string;
-  width: number;
-  height: number;
-}) => {
-  const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+const Footer = () => {
+  const isHome = useLocation().pathname === "/";
   return (
-    <a href={href} target="_blank" rel="nofollow noopener noreferrer" className="block shrink-0" style={{ height: 40, width: (width / height) * 40 }}>
-      {mounted && (
-        <img
-          src={resolvedTheme === "dark" ? dark : light}
-          alt={alt}
-          width={width}
-          height={height}
-          loading="lazy"
-          decoding="async"
-          className="block h-10 w-auto"
-        />
-      )}
-    </a>
-  );
-};
-
-const Footer = () => (
+  // On the home page the filter bar floats over the bottom (hence lg:pb-40); the last rows must clear it.
   <footer className="relative z-10 mt-8 border-t border-border/60 bg-background">
-    <div className="content-wrap py-12">
+    <div className={`content-wrap py-12 ${isHome ? "lg:pb-40" : ""}`}>
       <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Link to="/" className="flex items-center gap-2.5">
@@ -172,29 +135,17 @@ const Footer = () => (
         </ul>
       </nav>
 
-      <div className="mt-10 flex flex-col gap-4 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <span>Built in Ukraine 🇺🇦 · MIT licensed · © 2026 DigMyName</span>
-        <div className="flex items-center gap-3">
-          <DirectoryBadge
-            href="https://codetrendy.com/?utm_source=digmyname.com&utm_medium=badge"
-            alt="CodeTrendy (codetrendy.com)"
-            light="https://codetrendy.com/api/badge?style=classic"
-            dark="https://codetrendy.com/api/badge?style=dark"
-            width={220}
-            height={56}
-          />
-          <DirectoryBadge
-            href="https://sellwithboost.com"
-            alt="Listed on Sell With Boost"
-            light="https://sellwithboost.com/badge/listing.svg"
-            dark="https://sellwithboost.com/badge/listing-dark.svg"
-            width={160}
-            height={40}
-          />
-        </div>
+      <div className="mt-10 space-y-5 border-t border-border/60 pt-6">
+        <BadgeMarquee />
+        {isHome && <BadgeMarquee badges={HOME_BADGES} label="Listed on" reverse />}
       </div>
+
+      <p className="mt-6 border-t border-border/60 pt-6 text-xs text-muted-foreground">
+        Built in Ukraine 🇺🇦 · MIT licensed · © 2026 DigMyName
+      </p>
     </div>
   </footer>
-);
+  );
+};
 
 export default Footer;
